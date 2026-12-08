@@ -55,7 +55,8 @@ Edit the numbers, save, and kitty picks the change up on reload.
 | `PIXEL_SCALE` | Size of one scene "pixel". `0` picks one from the window height. |
 | `PALETTE` | `0` Original, `1` Windows, `2` Amber, `3` Green, `4` Neon |
 | `SEASON` | See below. |
-| `SHOW_MOON`, `SHOW_SHOOTING_STAR`, `SHOW_PLANE`, `SHOW_AURORA`, `SHOW_RAIN`, `SHOW_THUNDER`, `SHOW_FIREWORKS`, `SHOW_FLASHER` | `true` / `false` for each thing in the sky |
+| `SCENE` | Where the night is seen from: `0` city, `2` sea (more are planned). See below. |
+| `SHOW_MOON`, `SHOW_SHOOTING_STAR`, `SHOW_PLANE`, `SHOW_AURORA`, `SHOW_RAIN`, `SHOW_THUNDER`, `SHOW_FIREWORKS`, `SHOW_FLASHER`, `SHOW_WHALE` | `true` / `false` for each thing in the sky (the flasher is the red light on a rooftop, or the lighthouse at sea; the whale only appears at sea) |
 | `COMMAND_STAR` | A shooting star when a command finishes (needs shell integration; every command counts) |
 | `CLICK_STAR` | A star where you last clicked the left mouse button. It goes out with the stars at the end of each round |
 | `MOON_PHASE` | `0` new moon, `1` full moon, `-1` a different phase every round |
@@ -75,23 +76,38 @@ things fly (`SANTA_Y_MIN`, `FIREWORK_Y_MAX` and so on). To see everything quickl
 | 2 | New Year | Fireworks go up all the time, a few at once |
 | 3 | Valentine | Something comes in from the sky and draws a glowing heart |
 | 4 | Tanabata | The Milky Way, shimmering and twinkling. Orihime (pink) and Hikoboshi (cyan) drift toward each other over a round, a bridge of light is laid between them, and just before the round ends they meet |
-| 5 | Tsukimi | A big harvest moon with a rabbit on it, and swaying pampas grass at the edges |
+| 5 | Tsukimi | A huge harvest moon with the rabbit pounding mochi, and swaying pampas grass at the edges |
 | 6 | Sakura | Tiny pink flowers drift down, and blossoming branches reach into the top corners |
 | 7 | Halloween | Bats, a witch on her broom, and a vampire |
-| 8 | Summer | A fireworks festival with a finale and big shells, a meteor shower, and (in scenes that have a countryside) fireflies |
+| 8 | Summer | A fireworks festival with a finale and big shells, and a meteor shower whose meteors are marked with small plus signs and crosses |
 
 The shader cannot see the date, so the season is chosen by hand, or by date with `gen-season.py` (see above):
 Christmas Dec 1–25, New Year Dec 26–Jan 7, Valentine Feb 1–14, Tanabata Jul 1–7, Summer Jul 8–Aug 31,
 Tsukimi Sep 10–Oct 10, Halloween Oct 20–31, Sakura Mar 20–Apr 15.
 
+### Scenes
+
+`SCENE` is a separate choice from the season: it decides where you are looking from.
+
+| Value | Scene | What you get |
+|---|---|---|
+| 0 | City | A skyline that lights up window by window, with a red light blinking on one roof |
+| 2 | Sea | Water that mirrors the stars, the moon's path, fireworks and hearts. Lights on a far shore, a lighthouse with a turning beam, passing ships, and now and then a blue whale far out (very rarely it leaps) |
+
+More scenes are planned. With `gen-season.py` you can pick one for a test with `STARRY_SCENE=2 kitty`.
+
 ### The sky
 
-- **The moon** climbs out from behind the skyline at the start of every round, from the left or the right.
-  It washes out the stars around it, more so the fuller it is, and the Milky Way too.
+- **Every round** opens in the dark. A big meteor crosses the empty sky, then the stars begin to twinkle on a few at a time,
+  and only then do the windows light up, from the ground up. At the end everything that comes and goes in the sky leaves first,
+  then the lights go out.
+- **The moon** climbs out from behind the skyline once the skyline is built, from the left or the right, and sets again
+  at the end. It washes out the stars around it, more so the fuller it is, and the Milky Way too.
 - **Rain** turns the sky overcast: the moon is nearly hidden, the stars thin out, and everything high up
   (aurora, shooting stars, fireworks, aeroplanes, the sleigh) is gone. With `SHOW_THUNDER` the sky now and
   then flashes softly behind the clouds while it rains. No bolt is drawn.
-- **The aurora** is pale and slow, and leaves before the stars go out at the end of a round.
+- **The aurora** is pale and slow, red at the top, and leaves before the stars go out at the end of a round. It never
+  shows up while it rains.
 
 ## How it works
 
