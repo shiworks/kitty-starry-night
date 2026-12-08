@@ -2,6 +2,11 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
+// Revision: 2026-12-08 e   (Tsukimi rabbit pounds mochi; bigger moons, hearts 2x, sea: fireworks, hearts, thunder)
+// To see which revision kitty is really using, compare this line in the repository
+// and in your kitty config directory:
+//     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
+//
 // An original, from-scratch shader inspired by the "Starry Night" module of
 // After Dark. It contains no code or artwork from the original program or from
 // any other implementation. It only uses the custom shader API of kitty 0.49+.
@@ -48,6 +53,12 @@ static const int PALETTE = 0;
 //   8 = Summer    : a fireworks festival, a meteor shower, and fireflies low over the ground
 static const int SEASON = 0;
 
+// Scene, pick one by number. The place the night sky is seen from:
+//   0 = City   : a skyline of lit windows
+//   2 = Sea    : the sea with the stars and the moon in the water, a far shore, a lighthouse, ships
+// (1 Countryside, 3 Mountain and 4 Highway are on their way.)
+static const int SCENE = 0;
+
 // Things in the sky, true = show, false = hide.
 static const bool SHOW_MOON = true;           // drifts across the sky, a new phase every round
 static const bool SHOW_SHOOTING_STAR = true;  // including the one that opens each round
@@ -56,7 +67,8 @@ static const bool SHOW_AURORA = true;         // rare, slow curtains of light
 static const bool SHOW_RAIN = true;           // rare, thin slanted streaks
 static const bool SHOW_THUNDER = true;        // while it rains, the sky now and then flashes softly (needs SHOW_RAIN)
 static const bool SHOW_FIREWORKS = true;      // rare, a small show far away
-static const bool SHOW_FLASHER = true;        // one red light blinking on a rooftop
+static const bool SHOW_FLASHER = true;        // one red light blinking on a rooftop (a lighthouse at sea)
+static const bool SHOW_WHALE = true;          // sea scene only: a blue whale far out, now and then
 
 // Reactions to what you do.
 static const bool COMMAND_STAR = true;  // a shooting star when a command finishes (needs shell integration)
@@ -172,6 +184,10 @@ static const float FIREWORK_Y_MAX = 0.54;
 static const float BIG_FIREWORK_CHANCE = 0.10;
 static const float FIREWORK_BIG_Y_MIN = 0.55;
 static const float FIREWORK_BIG_Y_MAX = 0.70;
+// The heights above are written for the city. fly_y() lifts the low end of them in
+// scenes where the lowest part of the window is water or ground (see SCENE_FLOOR).
+static const float FLY_MIN = 0.22;     // the lowest height used anywhere above
+static const float FLY_TOP = 0.70;     // the highest
 // Summer: a fireworks festival now and then, with a finale at the end.
 static const uint FESTIVAL_SLOT = 600u;
 static const float FESTIVAL_CHANCE = 0.50;
@@ -185,11 +201,22 @@ static const float METEOR_INTERVAL = 0.9;
 // mountain scenes will turn them on.
 static const bool FIREFLIES_IN_CITY = false;
 static const float FIREFLY_Y_MAX = 0.20;
+// The sea scene: where the horizon is (fraction of the window height), how often a ship passes.
+static const float SEA_HORIZON = 0.26;
+static const float MOON_PATH_BRIGHTNESS = 0.60;   // the moon's path on the water: 1 = as bright as the moon
+static const uint SHIP_SLOT = 150u;
+static const float SHIP_CHANCE = 0.70;
+// A whale: about once every 20 minutes, and one visit in WHALE_JUMP_CHANCE leaps.
+static const uint WHALE_SLOT = 600u;
+static const float WHALE_CHANCE = 0.50;
+static const float WHALE_SCALE = 3.0;          // size: 1 = tiny and far, 3 = big and near
+static const float WHALE_JUMP_CHANCE = 0.06;
 static const float FIREFLY_DENSITY = 0.35;     // share of cells that hold one
 static const float3 FIREFLY_COLOR = float3(0.75, 1.00, 0.30);
 
-static const float MOON_RADIUS = 8.0;       // in scene pixels
-static const float MOON_RADIUS_HALLOWEEN = 11.0;
+static const float MOON_RADIUS = 12.0;      // in scene pixels
+static const float MOON_RADIUS_HALLOWEEN = 16.0;
+static const float HARVEST_MOON_RADIUS = 36.0;   // the Tsukimi moon: three times the ordinary one
 // The moon climbs from MOON_Y_LOW (behind the buildings) to MOON_Y_HIGH, as a
 // fraction of the window height, between these two points of the round (0 to 1).
 static const float MOON_Y_LOW = 0.04;
@@ -212,7 +239,7 @@ static const uint SANTA_SLOT = 120u;        // Christmas: how often the sleigh m
 static const float SANTA_CHANCE = 0.7;      // chance per slot
 static const uint VALENTINE_SLOT = 180u;    // Valentine: how often a heart may be drawn
 static const float VALENTINE_CHANCE = 1.0;  // chance per slot
-static const float HEART_SCALE = 1.3;       // size of the heart
+static const float HEART_SCALE = 2.6;       // size of the heart
 
 // Seasonal layers: how often they come, and a few sizes.
 static const float PETAL_DENSITY = 0.35;     // Sakura: how many columns have a petal (0 to 1)
@@ -414,8 +441,25 @@ streak(float2 p, float U, float W, float H, uint h, float lt, float fixed_sgn, f
     float dist = length(p - (tail + ab * s));
 
     float fade = 1.0 - saturate((lt - dur) / 0.5);
-    float line = (1.0 - smoothstep(0.2 * U, 1.4 * U, dist)) * s * s;
-    return SHOOTING_STAR_COLOR * (line * fade);
+    // In a meteor shower (fixed_sgn != 0) every head is a small "+", "x" or "*", and now
+    // and then a thick one falls, so a shower cannot be mistaken for a lone shooting star.
+    bool shower = fixed_sgn != 0.0;
+    bool thick = shower && rnd(h, 12u) < 0.12;
+    float wd = thick ? 2.6 : 1.0;
+    float line = (1.0 - smoothstep(0.2 * U * wd, 1.4 * U * wd, dist)) * s * s;
+    float3 acc = SHOOTING_STAR_COLOR * (line * fade * (thick ? 1.3 : 1.0));
+    if (shower && lt <= dur) {
+        float2 gg = floor(p / U) - floor(head / U);
+        float ax = abs(gg.x);
+        float ay = abs(gg.y);
+        float rr = thick ? 4.0 : 2.0;
+        int kind = int(floor(rnd(h, 11u) * 3.0));
+        bool plus = (ax == 0.0 || ay == 0.0) && max(ax, ay) <= rr;
+        bool cross = ax == ay && ax <= rr;
+        bool on = kind == 0 ? plus : (kind == 1 ? cross : (plus || cross));
+        if (on) acc = SHOOTING_STAR_COLOR * (thick ? 1.4 : 1.1);
+    }
+    return acc;
 }
 
 // The opening meteor: big, bright and slow, with a long tail and a glow. It
@@ -752,6 +796,21 @@ rain(float2 p, float U, float H, float lt, float env) {
     return acc * env;
 }
 
+// The lowest height (fraction of the window) something may fly at in this scene.
+float
+scene_floor() {
+    if (SCENE == 2) return SEA_HORIZON + 0.04;   // keep clear of the water
+    return FLY_MIN;
+}
+
+// Maps a height written for the city onto this scene: the low end is lifted to the
+// scene's floor, the top stays where it is.
+float
+fly_y(float v) {
+    float fl = scene_floor();
+    return fl + (v - FLY_MIN) / (FLY_TOP - FLY_MIN) * (FLY_TOP - fl);
+}
+
 // A show of fireworks far away: a new burst every 3 seconds, each one a ring of
 // sparks that spreads, sags and fades.
 float3
@@ -761,8 +820,8 @@ burst(float2 p, float U, float W, float H, float age, uint hb, float bigp) {
     bool big = rnd(hb, 5u) < bigp;
     float life = big ? 2.9 : 2.2;
     if (age < 0.0 || age > life) return float3(0.0);
-    float cy = big ? lerp(FIREWORK_BIG_Y_MIN, FIREWORK_BIG_Y_MAX, rnd(hb, 1u))
-                   : lerp(FIREWORK_Y_MIN, FIREWORK_Y_MAX, rnd(hb, 1u));
+    float cy = big ? fly_y(lerp(FIREWORK_BIG_Y_MIN, FIREWORK_BIG_Y_MAX, rnd(hb, 1u)))
+                   : fly_y(lerp(FIREWORK_Y_MIN, FIREWORK_Y_MAX, rnd(hb, 1u)));
     float2 c = float2(W * (0.10 + 0.80 * rnd(hb, 0u)), H * cy);
     float R = big ? 26.0 + 8.0 * rnd(hb, 2u) : 8.0 + 6.0 * rnd(hb, 2u);   // final radius in scene pixels
     if (length(p - c) > (R * 1.8 + 12.0) * U * 1.2) return float3(0.0);
@@ -859,7 +918,7 @@ float
 moon_wash(float2 p, float U, float2 c, float R, float strength) {
     float dist = length(floor(p / U) - floor(c / U));
     if (dist < R && strength > 0.0) return 1.0;   // nothing shows through the moon itself
-    return strength * (1.0 - smoothstep(R * 1.2, R * 7.0, dist));
+    return strength * (1.0 - smoothstep(R * 1.2, R * 4.5, dist));
 }
 
 float3
@@ -932,7 +991,7 @@ santa(float2 p, float U, float W, float H, uint ts, float fr) {
     float u = e.lt / e.dur;
     bool left = rnd(e.h, 3u) < 0.5;
     float x0 = lerp(-70.0 * U, W + 2.0 * U, left ? 1.0 - u : u);
-    float y0 = H * lerp(SANTA_Y_MIN, SANTA_Y_MAX, rnd(e.h, 4u)) + sin(e.lt * 2.2) * 2.0 * U;
+    float y0 = H * fly_y(lerp(SANTA_Y_MIN, SANTA_Y_MAX, rnd(e.h, 4u))) + sin(e.lt * 2.2) * 2.0 * U;
     float2 g = floor(p / U) - floor(float2(x0, y0) / U);
 
     // Local column: 0 at the back of the sleigh, 31 at the nose of the front deer.
@@ -1116,26 +1175,31 @@ tanabata(float2 p, float U, float W, float H, uint ts, float fr, float rph, floa
     return acc * vis;
 }
 
-// A rabbit that sits on the moon, 16 columns by 14 rows.
-static const uint RABBIT[14] = {
-    0x0cc00000u, 0x0cc00000u, 0x0cc00000u, 0x0fc00000u, 0x1fe00000u, 0x1fe00000u, 0x0fc00000u,
-    0x0ff00000u, 0x1ff80000u, 0x3ffc0000u, 0x3ffe0000u, 0x3fff0000u, 0x1ffe0000u, 0x1bd80000u };
+// The rabbit on the moon, as it is seen in Japan: pounding mochi, with long ears, a
+// mallet and a mortar. 26 columns by 20 rows. Every set bit is a dark patch of the moon.
+static const uint RABBIT[20] = {
+    0x0d803fc0u, 0x06c03fc0u, 0x03601f80u, 0x01b00600u, 0x00de0600u,
+    0x007f8600u, 0x003de600u, 0x003ff600u, 0x001fe600u, 0x001ffe00u,
+    0x00fffe00u, 0x01fff600u, 0x03ffe600u, 0x07ffe600u, 0x1fffc600u,
+    0x1fff3fc0u, 0x0fff3fc0u, 0x0fff1fc0u, 0x07ff0fc0u, 0x007f0780u };
 
 // Tsukimi: a big, full harvest moon with the rabbit on it. The rabbit is drawn
 // twice as large as it is stored, so each of its pixels is 2x2 scene pixels.
 float3
 harvest_moon(float2 p, float U, float2 cpx, float vis) {
-    float R = 22.0;
+    float R = HARVEST_MOON_RADIUS;
     float2 c = floor(cpx / U);
     float2 g = floor(p / U) - c;
     float dist = length(g);
     if (dist > R * 2.2) return float3(0.0);
     float lit;
     if (dist < R) {
-        int lx = int(floor(g.x / 2.0)) + 8;
-        int ly = int(floor(g.y / 2.0));
-        bool rabbit = ly >= -7 && ly <= 6 && spr(RABBIT[clamp(6 - ly, 0, 13)], lx);
-        lit = rabbit ? 0.58 : 1.0;
+        int lx = int(floor(g.x / 2.0)) + 13;
+        int row = 9 - int(floor(g.y / 2.0));
+        bool rabbit = row >= 0 && row <= 19 && spr(RABBIT[row], lx);
+        // A little mottling, like the dark seas of the real moon.
+        float mottle = 0.93 + 0.07 * vnoise(g.x / 9.0 + g.y * 0.37, 5555u);
+        lit = (rabbit ? 0.58 : 1.0) * mottle;
     } else {
         lit = 0.14 * (1.0 - smoothstep(R, R * 2.2, dist));
     }
@@ -1278,7 +1342,7 @@ halloween(float2 p, float U, float W, float H, uint ts, float fr) {
         float u = w.lt / w.dur;
         bool left = rnd(w.h, 3u) < 0.5;
         float x0 = lerp(-32.0 * U, W + 2.0 * U, left ? 1.0 - u : u);
-        float y0 = H * lerp(WITCH_Y_MIN, WITCH_Y_MAX, rnd(w.h, 4u)) + sin(w.lt * 1.9) * 2.0 * U;
+        float y0 = H * fly_y(lerp(WITCH_Y_MIN, WITCH_Y_MAX, rnd(w.h, 4u))) + sin(w.lt * 1.9) * 2.0 * U;
         float2 g = cell - floor(float2(x0, y0) / U);
         int lx = int(left ? 23.0 - g.x : g.x);
         int row = 10 - int(g.y);
@@ -1301,7 +1365,7 @@ halloween(float2 p, float U, float W, float H, uint ts, float fr) {
         float u = v.lt / v.dur;
         bool left = rnd(v.h, 3u) < 0.5;
         float x0 = lerp(-20.0 * U, W + 2.0 * U, left ? 1.0 - u : u);
-        float y0 = H * lerp(VAMPIRE_Y_MIN, VAMPIRE_Y_MAX, rnd(v.h, 4u)) + sin(v.lt * 1.3) * 3.0 * U;
+        float y0 = H * fly_y(lerp(VAMPIRE_Y_MIN, VAMPIRE_Y_MAX, rnd(v.h, 4u))) + sin(v.lt * 1.3) * 3.0 * U;
         float2 g = cell - floor(float2(x0, y0) / U);
         int lx = int(g.x) + 7;   // symmetric, so there is no need to mirror
         int row = 10 - int(g.y);
@@ -1323,7 +1387,7 @@ halloween(float2 p, float U, float W, float H, uint ts, float fr) {
             float u = lt / (b.dur - 2.0);
             if (u < 0.0 || u > 1.0) continue;
             float x = lerp(-8.0 * U, W + 8.0 * U, left ? 1.0 - u : u);
-            float y = H * lerp(BAT_Y_MIN, BAT_Y_MAX, rnd(b.h, 20u + i)) + sin(lt * 3.0 + float(i) * 2.0) * 4.0 * U;
+            float y = H * fly_y(lerp(BAT_Y_MIN, BAT_Y_MAX, rnd(b.h, 20u + i))) + sin(lt * 3.0 + float(i) * 2.0) * 4.0 * U;
             float2 g = cell - floor(float2(x, y) / U);
             int lx = int(g.x) + 3;
             int row = 1 - int(g.y);
@@ -1417,6 +1481,332 @@ fireflies(float2 p, float U, float H, uint ts, float fr, float vis) {
 }
 
 // ---------------------------------------------------------------------------
+// Scene: the sea
+// ---------------------------------------------------------------------------
+
+// The horizon, in pixels, snapped to the scene grid.
+float
+sea_horizon(float H, float U) {
+    return floor(SEA_HORIZON * H / U) * U;
+}
+
+// A light on the far shore. Every 2 scene pixels along the horizon may hold one,
+// in patches like small towns. It sits row (0 to 3) scene pixels above the horizon.
+struct ShoreLight {
+    float3 col;    // zero if there is no light, or it is not on yet
+    float row;
+    float len;     // how far its reflection reaches into the water, scene pixels
+};
+
+ShoreLight
+shore_light(float col, float lh_col, float growth, uint tq) {
+    ShoreLight l;
+    l.col = float3(0.0);
+    l.row = 0.0;
+    l.len = 0.0;
+    if (abs(col - lh_col) < 8.0) return l;
+    uint h = hash2(uint(int(col) + 4096), 5151u);
+    float patch = vnoise(col / 30.0, 5152u);
+    if (rnd(h, 0u) > 0.75 * smoothstep(0.40, 0.65, patch)) return l;
+    // They come on one by one, like the first stars, and shimmer a little.
+    float join = saturate((growth - rnd(h, 2u) * 0.95) * 8.0);
+    float shim = 0.65 + 0.35 * rnd(hash2(h, tq / 2u), 0u);
+    l.col = lerp(float3(1.0, 0.78, 0.40), float3(0.85, 0.90, 1.0), step(0.8, rnd(h, 3u))) * (join * shim * 0.9);
+    l.row = floor(rnd(h, 1u) * 4.0);
+    l.len = 5.0 + 8.0 * rnd(h, 4u) + 2.0 * l.row;
+    return l;
+}
+
+// Column (in scene pixels) of the lighthouse: on the left or the right, new every round.
+float
+lighthouse_gx(float W, float U, uint round_n) {
+    float side = rnd(hash2(round_n, 4747u), 0u) < 0.5 ? 0.14 : 0.86;
+    return 2.0 * floor(side * W / (2.0 * U));
+}
+
+// The lamp flashes when the beam comes round to face you: once every 12 seconds.
+float
+lighthouse_phase(uint ts, float fr) {
+    return 6.2831853 * (float(ts % 12u) + fr) / 12.0;
+}
+
+// A blue whale far out. It surfaces a few times: a low back, a thin straight spout, and
+// at the end of the last time a glimpse of its flukes. Very rarely it leaps clear of the
+// water. The body is a very faint blue-grey, as if lit by the stars. g is the scene
+// pixel, gh the horizon row.
+float3
+whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint tq) {
+    Event e = make_event(ts, fr, WHALE_SLOT, WHALE_CHANCE, 62.0, 20.0, 7373u);
+    if (!e.active) return float3(0.0);
+    float env = event_env(e, 3.0) * act;
+    bool jumps = rnd(e.h, 7u) < WHALE_JUMP_CHANCE;
+    float wgx = floor(W * (0.20 + 0.60 * rnd(e.h, 3u)) / U);
+    float S = max(WHALE_SCALE, 1.0);                             // one whale pixel is S scene pixels
+    float wy = gh - 1.0 - S * (6.0 + floor(6.0 * rnd(e.h, 4u)));   // the waterline, well in front of the horizon
+    float dir = rnd(e.h, 5u) < 0.5 ? -1.0 : 1.0;                // which way it faces
+    float dx = floor((g.x - wgx) / S);
+    float rel = floor((g.y - wy) / S);                          // rows above the waterline, in whale pixels
+    float ax = dx * dir;                                        // along the whale, the head at the + end
+    float3 body = float3(0.11, 0.15, 0.22);
+    float3 mist = float3(0.75, 0.85, 1.00);
+    float3 acc = float3(0.0);
+
+    // Surfacing: every 11 s it comes up, blows and goes down again.
+    float T = 11.0;
+    float lt0 = e.lt - 4.0;
+    float ncyc = jumps ? 3.0 : 4.0;
+    if (lt0 >= 0.0) {
+        float c = floor(lt0 / T);
+        float tc = lt0 - c * T;
+        if (c < ncyc && tc < 7.5) {
+            float vis = smoothstep(0.0, 1.2, tc) * (1.0 - smoothstep(4.0, 5.2, tc));
+            // The back, a low arc, with a small fin far behind it.
+            float hb = floor(3.0 * sqrt(max(0.0, 1.0 - (ax / 8.0) * (ax / 8.0))) * vis + 0.5);
+            if (abs(ax) <= 8.0 && rel >= 1.0 && rel <= hb) acc += body * (rel == hb ? 1.5 : 1.0);
+            float hf = floor(2.0 * vis * smoothstep(0.8, 1.8, tc) + 0.5);
+            if (ax >= -12.0 && ax <= -9.0 && rel >= 1.0 && rel <= hf) acc += body;
+            // The spout: thin, straight and tall, then it thins out to mist.
+            float tsp = tc - 0.5;
+            if (tsp > 0.0 && tsp < 3.4) {
+                float hs = 11.0 * (1.0 - exp(-tsp * 3.5));
+                float spread = 0.5 + 0.18 * rel;
+                float fade = 1.0 - smoothstep(1.6, 3.2, tsp);
+                float ox = ax - 5.0;
+                if (rel >= 2.0 && rel <= hs && abs(ox) <= spread) {
+                    uint hm = hash3(uint(int(g.x) + 4096), uint(int(g.y) + 4096), tq + 7400u);
+                    if (rnd(hm, 0u) < 0.8 * fade) acc += mist * (0.55 * fade * (1.0 - 0.3 * rel / 11.0));
+                }
+            }
+            // At the end of the last time up, the flukes lift and slide under.
+            if (c == ncyc - 1.0 && tc >= 5.0) {
+                float fl = floor(3.5 * sin(3.14159265 * saturate((tc - 5.0) / 2.5)));
+                float af = abs(ax + 16.0);
+                if (rel >= 1.0 && rel <= fl && af >= 1.5 && af <= 5.0) acc += body * 1.2;
+            }
+        }
+    }
+
+    // The leap, between the second and the third time up.
+    if (jumps) {
+        float jt = 23.0;
+        float jlen = 3.2;
+        float tj = e.lt - jt;
+        if (tj >= -0.2 && tj <= jlen + 3.0) {
+            float u = saturate(tj / jlen);
+            float2 pos = float2(28.0 * dir * u, 24.0 * 4.0 * u * (1.0 - u));
+            float2 vel = float2(28.0 * dir, 24.0 * 4.0 * (1.0 - 2.0 * u));
+            float2 n = normalize(vel);
+            float2 q = float2(dx, rel);
+            float2 head = pos + n * 9.0;
+            float2 tail = pos - n * 9.0;
+            float2 ab = head - tail;
+            float s = saturate(dot(q - tail, ab) / dot(ab, ab));
+            float dd = length(q - (tail + ab * s));
+            float radius = 0.8 + 3.2 * sqrt(sin(3.14159265 * s));
+            if (tj >= 0.0 && tj <= jlen && rel >= 1.0 && dd < radius) acc += body * 1.4;
+
+            // Spray where it leaves the water, and a big splash where it comes down.
+            for (int k = 0; k < 2; k++) {
+                float tsx = k == 0 ? tj + 0.2 : tj - jlen;
+                float cx = k == 0 ? 0.0 : 28.0 * dir;
+                float hmax = (k == 0 ? 9.0 : 18.0) * (1.0 - exp(-max(tsx, 0.0) * 4.0));
+                float wdt = (k == 0 ? 3.0 : 4.0) + (k == 0 ? 6.0 : 12.0) * max(tsx, 0.0);
+                float fade = 1.0 - smoothstep(0.8, 2.0, tsx);
+                float px = dx - cx;
+                if (tsx > 0.0 && rel >= 0.0 && abs(px) <= wdt && rel <= hmax * (1.0 - (px / wdt) * (px / wdt))) {
+                    uint hm = hash3(uint(int(g.x) + 4096), uint(int(g.y) + 4096), tq + 7500u + uint(k));
+                    if (rnd(hm, 0u) < 0.45 * fade) acc += mist * (0.9 * fade);
+                }
+                // Rings spreading over the water where it came down.
+                if (k == 1 && tsx > 0.0 && tsx < 3.0 && rel <= 0.0 && rel > -6.0) {
+                    float rx = 3.0 + 14.0 * tsx;
+                    float ry = rx * 0.28;
+                    float ex = px / rx;
+                    float ey = rel / ry;
+                    float ring = ex * ex + ey * ey;
+                    uint hm = hash3(uint(int(g.x) + 4096), uint(int(g.y) + 4096), tq + 7600u);
+                    if (abs(ring - 1.0) < 0.12 && rnd(hm, 0u) < 0.8) acc += float3(0.50, 0.65, 0.95) * (0.5 * (1.0 - tsx / 3.0));
+                }
+            }
+        }
+    }
+    return acc * env;
+}
+
+// Everything that goes off high in the sky and should also show in the water:
+// every kind of fireworks, and the Valentine heart.
+float3
+sky_show(float2 p, float U, float W, float H, uint ts, float fr) {
+    float3 acc = float3(0.0);
+    Event e = make_event(ts, fr, FIREWORKS_SLOT, FIREWORKS_CHANCE, 40.0, 0.0, 4545u);
+    if (SHOW_FIREWORKS && e.active) acc += fireworks(p, U, W, H, e.lt, e.h);
+    if (SEASON == 2) acc += new_year_fireworks(p, U, W, H, ts, fr);
+    if (SEASON == 3) acc += valentine(p, U, W, H, ts, fr);
+    if (SEASON == 8) acc += fireworks_festival(p, U, W, H, ts, fr);
+    return acc;
+}
+
+// Below the horizon: the water, the stars and the moon in it, the lights of the far shore,
+// the lighthouse lamp and the ships.
+float3
+sea_water(float2 p, float U, float W, float H, uint ts, float fr,
+          float sg, float bg, float beacon_on, float act, float2 mc, float mstr, float sdim,
+          float mR, float rain, float sky_clear, uint round_n) {
+    float gh = sea_horizon(H, U) / U;
+    float2 g = floor(p / U);
+    float d = gh - 1.0 - g.y;                 // rows below the horizon, 0 = the first one
+    uint tq = ts * 4u + uint(fr * 4.0);        // a new random picture every quarter second
+    float3 acc = float3(0.0);
+
+    // Thunder lights the water as it lights the sky above.
+    float3 th = float3(0.0);
+    if (SHOW_THUNDER && rain > 0.0) th = thunder(float2(p.x, (gh + (gh - g.y)) * U), W, H, ts, fr, rain);
+    float flashn = saturate(th.z / (THUNDER_COLOR.z * THUNDER_BRIGHTNESS));
+    acc += th * 0.6;
+
+    // The water itself: a faint glow of sky near the horizon that dies away below.
+    acc += float3(0.05, 0.09, 0.20) * (0.35 * exp(-d / 14.0) * sg);
+
+    // Glints on the waves: short dashes, bigger and more of them the nearer they are.
+    {
+        float sx = floor(g.x / 3.0);
+        uint hw = hash3(uint(int(sx) + 4096), uint(int(g.y) + 4096), tq / 2u + 5400u);
+        float dens = 0.020 * (1.0 + d / 12.0) * (1.0 + 3.0 * flashn);
+        if (rnd(hw, 0u) < dens * sg) acc += float3(0.45, 0.60, 0.95) * ((0.10 + 0.15 * rnd(hw, 1u)) * (1.0 + 5.0 * flashn));
+    }
+
+    // The stars in the water. Each reflection is a short vertical streak and wobbles
+    // sideways with the ripples, so a new star shows up in the sea as it does in the sky.
+    {
+        float t = float(ts % 60u) + fr;
+        float off = U * floor(1.5 * sin(t * 1.9 + g.y * 0.8) + 0.5);
+        float gy2 = 2.0 * gh - 1.0 - g.y;       // the row of the sky that is mirrored here
+        float3 refl = float3(0.0);
+        for (int k = -1; k <= 1; k++) {
+            float yy = gy2 + float(k);
+            if (yy < gh) continue;
+            refl = max(refl, star_at(float2(p.x + off, (yy + 0.5) * U), U, H, ts, fr, sg));
+        }
+        acc += refl * (0.45 * sdim);
+    }
+
+    // Fireworks and the Valentine heart in the water: the sky above is mirrored, stretched to
+    // twice the height, and wobbles sideways with the ripples. The big shells light the water.
+    if (sky_clear > 0.0) {
+        float t = float(ts % 60u) + fr;
+        float off = U * floor(1.5 * sin(t * 2.3 + g.y * 0.7) + 0.5);
+        float py = (gh + (gh - g.y) * 2.0 + 0.5) * U;
+        acc += sky_show(float2(p.x + off, py), U, W, H, ts, fr) * (0.40 * sky_clear);
+    }
+
+    // The moon's path: glints that crowd under the moon and spread out towards you.
+    if (mstr > 0.0) {
+        float dxn = abs(p.x - mc.x) / U;
+        float ms = mR / 8.0;                      // a bigger moon makes a wider path
+        float half_w = min((3.0 + 0.5 * d) * ms, 30.0 * ms);
+        float sx = floor(g.x / 2.0);
+        uint hm = hash3(uint(int(sx) + 4096), uint(int(g.y) + 4096), tq + 7700u);
+        float gauss = exp(-dxn * dxn / (half_w * half_w * 0.5));
+        float pm = mstr * MOON_PATH_BRIGHTNESS;
+        if (rnd(hm, 0u) < gauss * 0.45) acc += moon_colour() * (pm * (0.35 + 0.65 * rnd(hm, 1u)));
+        acc += moon_colour() * (pm * 0.05 * gauss);
+    }
+
+    // The lights of the far shore, and their reflections.
+    float lh_gx = lighthouse_gx(W, U, round_n);
+    if ((int(g.x) & 1) == 0 && d >= 0.0) {
+        ShoreLight sl = shore_light(g.x * 0.5, lh_gx * 0.5, bg, tq);
+        if (any(sl.col > 0.0) && d < sl.len) {
+            uint hr = hash3(uint(int(g.x * 0.5) + 4096), uint(d), tq + 6600u);
+            float fade = 1.0 - d / sl.len;
+            if (rnd(hr, 0u) < 0.75 * fade) acc += sl.col * (0.6 * fade);
+        }
+    }
+
+    // The lighthouse lamp in the water, flashing with the lamp.
+    if (SHOW_FLASHER && g.x >= lh_gx && g.x <= lh_gx + 1.0 && d >= 0.0 && d < 16.0) {
+        float flash = pow(max(sin(lighthouse_phase(ts, fr)), 0.0), 12.0);
+        uint hr = hash3(uint(g.x), uint(d), tq + 6700u);
+        float fade = 1.0 - d / 16.0;
+        if (rnd(hr, 0u) < 0.8 * fade) acc += float3(1.0, 0.92, 0.70) * (beacon_on * (0.15 + 0.85 * flash) * fade);
+    }
+
+    if (SHOW_WHALE) acc += whale(g, gh, W, U, ts, fr, act, tq);
+
+    // A ship passing: a red and a green light, a white one above them, and their reflections.
+    Event e = make_event(ts, fr, SHIP_SLOT, SHIP_CHANCE, 70.0, 40.0, 6262u);
+    if (e.active) {
+        float u = e.lt / e.dur;
+        bool left = rnd(e.h, 3u) < 0.5;
+        float sgx = floor(lerp(-0.05 * W, 1.05 * W, left ? 1.0 - u : u) / U);
+        float srow = gh - 1.0 - (3.0 + floor(7.0 * rnd(e.h, 4u)));   // the row of its deck lights
+        float env = event_env(e, 4.0) * act;
+        float dy = g.y - srow;
+        float dx = g.x - sgx;
+        float3 c = float3(0.0);
+        if (dy == 0.0 && dx == -3.0) c = float3(1.00, 0.12, 0.10);
+        if (dy == 0.0 && dx == 3.0) c = float3(0.10, 1.00, 0.30);
+        if (dy == 2.0 && dx == 0.0) c = float3(1.00, 1.00, 0.90);
+        if (dy == 0.0 && abs(dx) <= 1.0) c = float3(0.90, 0.70, 0.30) * 0.5;
+        acc += c * env;
+        if (dy < 0.0 && dy > -9.0 && (dx == -3.0 || dx == 0.0 || dx == 3.0)) {
+            float3 rc = dx < 0.0 ? float3(1.00, 0.12, 0.10) : (dx > 0.0 ? float3(0.10, 1.00, 0.30) : float3(1.00, 1.00, 0.90));
+            float fade = 1.0 + dy / 9.0;
+            uint hr = hash3(uint(int(dx) + 64), uint(int(dy) + 64), tq + 8800u);
+            if (rnd(hr, 0u) < 0.7 * fade) acc += rc * (0.7 * fade * env);
+        }
+    }
+    return acc;
+}
+
+// Above the horizon: the shore lights, the lighthouse with its turning beam.
+float3
+sea_shore(float2 p, float U, float W, float H, uint ts, float fr, float bg, float beacon_on, float act, uint round_n) {
+    float gh = sea_horizon(H, U) / U;
+    float2 g = floor(p / U);
+    float r = g.y - gh;                        // rows above the horizon
+    uint tq = ts * 4u + uint(fr * 4.0);
+    float3 acc = float3(0.0);
+    float lh_gx = lighthouse_gx(W, U, round_n);
+    if (SHOW_WHALE) acc += whale(g, gh, W, U, ts, fr, act, tq);
+
+    if (r >= 0.0 && r < 4.0 && (int(g.x) & 1) == 0) {
+        ShoreLight sl = shore_light(g.x * 0.5, lh_gx * 0.5, bg, tq);
+        if (sl.row == r) acc += sl.col;
+    }
+
+    if (SHOW_FLASHER) {
+        float phi = lighthouse_phase(ts, fr);
+        float flash = pow(max(sin(phi), 0.0), 12.0);
+        float dxl = g.x - lh_gx;
+        float tower_on = smoothstep(0.2, 0.6, bg);
+        // The tower, dim, with the lamp on top.
+        if (dxl >= 0.0 && dxl <= 1.0 && r >= 0.0 && r < 10.0) acc += float3(0.30, 0.28, 0.25) * tower_on;
+        if (dxl >= 0.0 && dxl <= 1.0 && r >= 10.0 && r < 12.0) acc += float3(1.0, 0.92, 0.70) * (beacon_on * (0.35 + 0.65 * flash));
+        // A glow round the lamp when the beam faces you.
+        float2 lamp = float2((lh_gx + 1.0) * U, (gh + 10.5) * U);
+        float dist = length(p - lamp) / U;
+        acc += float3(1.0, 0.92, 0.70) * (beacon_on * flash * 0.9 * (1.0 - smoothstep(0.0, 9.0, dist)));
+        // The beam itself, a long thin wedge that sweeps out to one side, then the other.
+        float c = cos(phi);
+        if (abs(c) > 0.04 && p.y >= lamp.y - 2.0 * U) {
+            float dirx = c > 0.0 ? 1.0 : -1.0;
+            float dx = (p.x - lamp.x) * dirx;
+            float Lb = 0.6 * W;
+            if (dx > 0.0 && dx < Lb) {
+                float wd = 1.5 * U + 0.025 * dx;
+                float ydist = abs(p.y - (lamp.y + 0.06 * dx));
+                float s = sin(phi);
+                float b = (1.0 - smoothstep(0.25 * wd, wd, ydist)) * pow(1.0 - dx / Lb, 1.3)
+                        * pow(1.0 - abs(s), 1.5) * (s > 0.0 ? 0.9 : 0.5);
+                acc += float3(1.0, 0.95, 0.75) * (b * 0.22 * beacon_on);
+            }
+        }
+    }
+    return acc;
+}
+
+// ---------------------------------------------------------------------------
 // The whole scene
 // ---------------------------------------------------------------------------
 
@@ -1478,7 +1868,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     float2 moon_c = moon_centre(vp.x, vp.y, round_ph, round_n, moon_rise, moon_set);
     if (SEASON == 5) moon_c.y *= 0.88;
     float moon_ph = SEASON == 5 ? 1.0 : moon_phase(round_n);
-    float moon_R = SEASON == 5 ? 22.0 : moon_radius();
+    float moon_R = SEASON == 5 ? HARVEST_MOON_RADIUS : moon_radius();
     float moon_vis = min(sgrowth, 1.0) * smoothstep(0.0, 0.1, moon_rise) * (1.0 - RAIN_MOON_DIM * saturate(rain_env));
     float star_dim = (SHOW_MOON || SEASON == 5)
         ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis) : 1.0;
@@ -1486,13 +1876,26 @@ scene(float2 p, float2 vp, uint ts, float fr,
     float sky_clear = (1.0 - saturate(rain_env)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
 
     bool covered = false;
-    for (int layer = LAYERS - 1; layer >= 0; layer--) {
-        LayerResult r = eval_layer(layer, p, U, vp.y, ts, fr, tsec, bgrowth, beacon_on, low_first);
-        fx += r.flash;
-        if (r.inside) {
-            fx += r.light;
+    if (SCENE == 2) {
+        // The sea: below the horizon there is water, above it the sky.
+        float hy = sea_horizon(vp.y, U);
+        if (p.y < hy) {
+            float mstr = moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(hy - moon_R * U, hy + 2.0 * moon_R * U, moon_c.y);
+            fx += sea_water(p, U, vp.x, vp.y, ts, fr, min(sgrowth, 1.0), bgrowth, beacon_on, act_gate,
+                            moon_c, mstr, 1.0 - STAR_RAIN_DIM * saturate(rain_env), moon_R, rain_env, sky_clear, round_n);
             covered = true;
-            break;
+        } else {
+            fx += sea_shore(p, U, vp.x, vp.y, ts, fr, bgrowth, beacon_on, act_gate, round_n);
+        }
+    } else {
+        for (int layer = LAYERS - 1; layer >= 0; layer--) {
+            LayerResult r = eval_layer(layer, p, U, vp.y, ts, fr, tsec, bgrowth, beacon_on, low_first);
+            fx += r.flash;
+            if (r.inside) {
+                fx += r.light;
+                covered = true;
+                break;
+            }
         }
     }
 
@@ -1505,7 +1908,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
         if (SHOW_PLANE) fx += airplane(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         fx += ufo(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         Event e_aurora = make_event(ts, fr, AURORA_SLOT, min(AURORA_CHANCE * AURORA_RATE, 1.0), 180.0, 60.0, 9090u);
-        if (SHOW_AURORA && e_aurora.active) fx += aurora(p, vp.y, U, e_aurora.lt, event_env(e_aurora, 15.0) * sky_clear, e_aurora.h);
+        if (SHOW_AURORA && e_aurora.active) fx += aurora(p, vp.y, U, e_aurora.lt, event_env(e_aurora, 15.0) * min(sky_clear, 1.0 - saturate(rain_env * 4.0)), e_aurora.h);
         Event e_fire = make_event(ts, fr, FIREWORKS_SLOT, FIREWORKS_CHANCE, 40.0, 0.0, 4545u);
         if (SHOW_FIREWORKS && e_fire.active) fx += fireworks(p, U, vp.x, vp.y, e_fire.lt, e_fire.h) * sky_clear;
         if (SHOW_MOON && SEASON != 5) fx += moon(p, U, moon_c, moon_ph, moon_vis);
