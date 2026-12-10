@@ -6,6 +6,7 @@
 # In kitty.conf (and do not have a custom_shaders line of your own):
 #     geninclude gen-season.py
 # Put this file next to kitty.conf and make it executable (chmod +x gen-season.py).
+# To stay on one season all year, set FIXED_SEASON below.
 #
 # kitty runs the script whenever it reads its configuration, that is when kitty
 # starts and when you reload the config, and reads what it prints as part of the
@@ -14,7 +15,7 @@
 #
 # For testing, these environment variables are read when kitty starts:
 #     STARRY_SEASON=3        force a season (0 to 8)
-#     STARRY_SCENE=2         choose the scene (0 city, 2 sea)
+#     STARRY_SCENE=2         choose the scene (0 city, 1 countryside, 2 sea, 3 mountains, 4 highway; -1 takes turns)
 #     STARRY_TEST_RATE=20    everything comes 20 times as often (TEST_RATE)
 #     STARRY_TEST_ALWAYS=1   every visitor comes in every slot (TEST_ALWAYS)
 # For example:  STARRY_SEASON=7 STARRY_TEST_RATE=20 kitty
@@ -23,6 +24,7 @@ import os
 import sys
 
 CLICK_ANIMATION = True   # use the click star that flashes at the moment of the click
+FIXED_SEASON = None      # set 0 to 8 to stay on one season instead of following the date
 
 
 def season_for(day):
@@ -55,9 +57,14 @@ def number(text, default):
 
 def main():
     forced = os.environ.get("STARRY_SEASON", "")
-    season = int(forced) if forced.isdigit() else season_for(datetime.date.today())
+    if forced.isdigit():
+        season = int(forced)
+    elif FIXED_SEASON is not None:
+        season = FIXED_SEASON
+    else:
+        season = season_for(datetime.date.today())
     scene = os.environ.get("STARRY_SCENE", "")
-    scene = int(scene) if scene.isdigit() else None
+    scene = int(scene) if scene.lstrip("-").isdigit() else None
     rate = number(os.environ.get("STARRY_TEST_RATE", ""), 1.0)
     always = os.environ.get("STARRY_TEST_ALWAYS", "") not in ("", "0")
 

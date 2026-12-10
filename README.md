@@ -2,44 +2,63 @@
 
 [日本語はこちら](README.ja.md)
 
-![kitty-starry-night demo](assets/demo.gif)
+![kitty-starry-night: the sea under the harvest moon](assets/sea-tsukimi.png)
 
 A night-sky screensaver that lives *behind* your text in the [kitty](https://sw.kovidgoyal.net/kitty/) terminal.
 Stars twinkle on, a skyline grows window by window, a shooting star crosses the sky, and after a while
-everything fades out and starts over. Serves no purpose but to entertain.
+everything fades out and starts over, somewhere else: a city, a country village, the sea, the mountains,
+a highway. Serves no purpose but to entertain.
 
-It is one file, written in Slang, and uses only kitty's custom shader feature. No browser, no extra program.
+It is written in Slang and uses only kitty's custom shader feature. No browser, no extra program.
 Your text is never touched: the shader only draws on pixels that still show the plain background.
 
 > Inspired by the "Starry Night" module of After Dark. This is a from-scratch work: it contains no code or
 > artwork from the original or from any other implementation. It is not affiliated with or endorsed by the
 > makers of After Dark.
 
+## Gallery
+
+| | |
+|---|---|
+| ![Mountains](assets/mountain-campfire.png) | ![Countryside](assets/countryside-fireflies.png) |
+| Mountains: a camp by the fire, the moon on the ridge | Countryside: fireflies, big stars, the moon on the water |
+| ![Highway in the rain](assets/highway-rain.png) | ![City, Tanabata](assets/city-tanabata.png) |
+| Highway in the rain: the lights blur | City at Tanabata: the Milky Way, Orihime and Hikoboshi |
+
+The picture at the top is the sea under the harvest moon, with the rabbit leaping across it.
+All of these are screenshots of kitty with a translucent window over a plain dark-blue wallpaper.
+
 ## Requirements
 
 - kitty **0.49** or newer (custom shaders written in Slang)
+- Python 3 (a small script picks the season from the date)
+- The Slang compiler, `slangc`. kitty's official builds bring their own. If you installed kitty from your
+  distribution and kitty complains about the shader, install the Slang package: on openSUSE that is
+  `sudo zypper install shader-slang` (the similarly named `libslang2` is something else).
 - Shell integration, only if you want the "command finished" shooting star (it works without it)
 
 ## Install
 
-1. Copy `starry-night.slang` to `shaders/starry-night.slang` in your kitty config directory
-   (usually `~/.config/kitty/shaders/`).
-2. Add this line to `kitty.conf`:
+Three files, and one line in `kitty.conf`. In a terminal:
 
-   ```
-   custom_shaders starry-night
-   ```
-3. Reload the config (`ctrl+shift+f5` by default) or restart kitty.
+```
+mkdir -p ~/.config/kitty/shaders
+cd ~/.config/kitty
+BASE=https://raw.githubusercontent.com/Sharp-Coder6989/kitty-starry-night/main
+curl -fL -o shaders/starry-night.slang $BASE/starry-night.slang
+curl -fL -o shaders/click-star.slang $BASE/click-star.slang
+curl -fL -o gen-season.py $BASE/gen-season.py
+chmod +x gen-season.py
+```
 
-That is all you need. Two more files are optional:
+Then add this line to `kitty.conf` (and remove any other `custom_shaders` line):
 
-- **A click star that flashes at the moment of the click.** Copy `click-star.slang` and
-  `starry-night.pipeline` to the same `shaders` folder and use
-  `custom_shaders starry-night.pipeline` instead. (With the plain shader the star flashes every
-  5 seconds, because a single shader cannot know when the click happened.)
-- **The season chosen by the date.** Copy `gen-season.py` next to `kitty.conf`, make it executable and
-  put `geninclude gen-season.py` in `kitty.conf` *instead of* a `custom_shaders` line. It uses the
-  click star above as well. The season is picked when kitty starts or the config is reloaded.
+```
+geninclude gen-season.py
+```
+
+Reload the config (`ctrl+shift+f5` by default) or restart kitty. The season is picked from the date
+when kitty starts or the config is reloaded.
 
 A translucent window (`background_opacity` below 1) works, but dim dots are harder to see against a busy
 wallpaper. The shader makes lit pixels opaque to help.
@@ -47,27 +66,40 @@ wallpaper. The shader makes lit pixels opaque to help.
 ## Settings
 
 Everything you will want to change is in the **SETTINGS** block at the top of `starry-night.slang`.
-Edit the numbers, save, and kitty picks the change up on reload.
+Edit the numbers, save, and reload.
 
 | Setting | What it does |
 |---|---|
 | `BRIGHTNESS` | Overall brightness. Lower it if it distracts you. |
 | `PIXEL_SCALE` | Size of one scene "pixel". `0` picks one from the window height. |
 | `PALETTE` | `0` Original, `1` Windows, `2` Amber, `3` Green, `4` Neon |
-| `SEASON` | See below. |
-| `SCENE` | Where the night is seen from: `0` city, `2` sea (more are planned). See below. |
+| `SCENE` | Where the night is seen from. `-1` shows them one after another; or fix one. See below. |
 | `SHOW_MOON`, `SHOW_SHOOTING_STAR`, `SHOW_PLANE`, `SHOW_AURORA`, `SHOW_RAIN`, `SHOW_THUNDER`, `SHOW_FIREWORKS`, `SHOW_FLASHER`, `SHOW_WHALE` | `true` / `false` for each thing in the sky (the flasher is the red light on a rooftop, or the lighthouse at sea; the whale only appears at sea) |
 | `COMMAND_STAR` | A shooting star when a command finishes (needs shell integration; every command counts) |
-| `CLICK_STAR` | A star where you last clicked the left mouse button. It goes out with the stars at the end of each round |
 | `MOON_PHASE` | `0` new moon, `1` full moon, `-1` a different phase every round |
 
 Timing, sizes and colors live in the "Tunables" section right below, including the heights at which
-things fly (`SANTA_Y_MIN`, `FIREWORK_Y_MAX` and so on). To see everything quickly, see
-[DEVELOPING.md](DEVELOPING.md).
+things fly (`SANTA_Y_MIN`, `FIREWORK_Y_MAX` and so on).
+
+### Scenes
+
+`SCENE` is a separate choice from the season: it decides where you are looking from. The default, `-1`,
+takes them in turn, a new one every round (the order is `SCENE_ORDER`). To stay in one place, set its number.
+
+| Value | Scene | What you get |
+|---|---|---|
+| 0 | City | A skyline that lights up window by window, with a red light blinking on one roof |
+| 1 | Countryside | Low hills under a sky full of stars, big ones among them. Farmhouse windows, a street lamp, a car far away on a country road, and every ten minutes or so a small train with lit windows and blinking crossing lights. Paddies and a stream hold the moon and the stars |
+| 2 | Sea | Water that mirrors the stars, the moon's path, fireworks and hearts. Lights on a far shore, a lighthouse with a turning beam, passing ships, and now and then a blue whale far out (very rarely it leaps) |
+| 3 | Mountains | Jagged ridges rimmed by the moon, and the aurora more often. A camp on a meadow: tents lit from inside, a fire with rising sparks that flares when a log goes on, and one to five people sitting round it. In rain everybody is in the tent |
+| 4 | Highway | A low skyline far away and an elevated road: headlights and tail lamps, trucks with amber markers, street lamps, now and then a police car. Traffic comes and goes in waves. In rain the lights blur |
 
 ### Seasons
 
-`SEASON` adds one more layer on top of the night sky:
+The season adds one more layer on top of the night sky. It is chosen by date by `gen-season.py`:
+Christmas Dec 1–25, New Year Dec 26–Jan 7, Valentine Feb 1–14, Tanabata Jul 1–7, Summer Jul 8–Aug 31,
+Tsukimi Sep 10–Oct 10, Halloween Oct 20–31, Sakura Mar 20–Apr 15. To stay on one season, set `FIXED_SEASON`
+at the top of `gen-season.py`.
 
 | Value | Season | What you get |
 |---|---|---|
@@ -76,38 +108,44 @@ things fly (`SANTA_Y_MIN`, `FIREWORK_Y_MAX` and so on). To see everything quickl
 | 2 | New Year | Fireworks go up all the time, a few at once |
 | 3 | Valentine | Something comes in from the sky and draws a glowing heart |
 | 4 | Tanabata | The Milky Way, shimmering and twinkling. Orihime (pink) and Hikoboshi (cyan) drift toward each other over a round, a bridge of light is laid between them, and just before the round ends they meet |
-| 5 | Tsukimi | A huge harvest moon with the rabbit pounding mochi, and swaying pampas grass at the edges |
+| 5 | Tsukimi | A huge harvest moon with the rabbit leaping across it, and swaying pampas grass at the edges |
 | 6 | Sakura | Tiny pink flowers drift down, and blossoming branches reach into the top corners |
 | 7 | Halloween | Bats, a witch on her broom, and a vampire |
-| 8 | Summer | A fireworks festival with a finale and big shells, and a meteor shower whose meteors are marked with small plus signs and crosses |
-
-The shader cannot see the date, so the season is chosen by hand, or by date with `gen-season.py` (see above):
-Christmas Dec 1–25, New Year Dec 26–Jan 7, Valentine Feb 1–14, Tanabata Jul 1–7, Summer Jul 8–Aug 31,
-Tsukimi Sep 10–Oct 10, Halloween Oct 20–31, Sakura Mar 20–Apr 15.
-
-### Scenes
-
-`SCENE` is a separate choice from the season: it decides where you are looking from.
-
-| Value | Scene | What you get |
-|---|---|---|
-| 0 | City | A skyline that lights up window by window, with a red light blinking on one roof |
-| 2 | Sea | Water that mirrors the stars, the moon's path, fireworks and hearts. Lights on a far shore, a lighthouse with a turning beam, passing ships, and now and then a blue whale far out (very rarely it leaps) |
-
-More scenes are planned. With `gen-season.py` you can pick one for a test with `STARRY_SCENE=2 kitty`.
+| 8 | Summer | A fireworks festival with a finale and big shells, a meteor shower whose meteors are marked with small plus signs and crosses, and slowly blinking fireflies in the countryside and the mountains |
 
 ### The sky
 
 - **Every round** opens in the dark. A big meteor crosses the empty sky, then the stars begin to twinkle on a few at a time,
-  and only then do the windows light up, from the ground up. At the end everything that comes and goes in the sky leaves first,
+  and only then do the lights come on, from the ground up. At the end everything that comes and goes in the sky leaves first,
   then the lights go out.
-- **The moon** climbs out from behind the skyline once the skyline is built, from the left or the right, and sets again
-  at the end. It washes out the stars around it, more so the fuller it is, and the Milky Way too.
+- **The moon** climbs out from behind the skyline once it is built, from the left or the right, and sets again
+  at the end. It washes out the stars around it, more so the fuller it is.
 - **Rain** turns the sky overcast: the moon is nearly hidden, the stars thin out, and everything high up
   (aurora, shooting stars, fireworks, aeroplanes, the sleigh) is gone. With `SHOW_THUNDER` the sky now and
   then flashes softly behind the clouds while it rains. No bolt is drawn.
 - **The aurora** is pale and slow, red at the top, and leaves before the stars go out at the end of a round. It never
   shows up while it rains.
+
+## Trying things out
+
+Waiting for a plane or an aurora to turn up is slow. If you started kitty with `geninclude gen-season.py`,
+you can set these in the shell when kitty starts:
+
+```
+STARRY_SEASON=7 kitty                      # Halloween
+STARRY_SCENE=3 kitty                       # the mountains (-1 takes turns, 0 to 4 fix one)
+STARRY_SCENE=2 STARRY_SEASON=5 kitty       # the sea under the harvest moon
+STARRY_TEST_RATE=20 kitty                  # everything that happens now and then comes 20 times as often
+STARRY_TEST_ALWAYS=1 kitty                 # every visitor comes in every slot
+```
+
+Do not start another kitty from inside one that was started like this: it inherits the variables.
+
+To check that kitty picked up an edit, compare the `Revision:` line at the top of the file:
+
+```
+grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
+```
 
 ## How it works
 
@@ -116,7 +154,8 @@ every star, window and shooting star is derived from an integer hash of its cell
 currently in. That is why it can run forever without drifting, and why a round can fade out and restart
 cleanly.
 
-kitty tells a shader where the last click was, but not when. So with the plain shader the click star flashes every 5 seconds instead, and if you do not click again it comes back with the next round. With `starry-night.pipeline`, kitty itself starts a short animation at each click, and the star flashes once and fades out.
+kitty tells a shader where the last click was, but not when. So kitty itself starts a second, tiny shader
+(`click-star.slang`) at each click, and the star flashes once and fades out.
 
 ## Contributing
 

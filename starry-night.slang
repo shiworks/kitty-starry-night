@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-08 e   (Tsukimi rabbit pounds mochi; bigger moons, hearts 2x, sea: fireworks, hearts, thunder)
+// Revision: 2026-12-10 e   (highway: now and then a truck in the near lane too)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -53,11 +53,18 @@ static const int PALETTE = 0;
 //   8 = Summer    : a fireworks festival, a meteor shower, and fireflies low over the ground
 static const int SEASON = 0;
 
-// Scene, pick one by number. The place the night sky is seen from:
-//   0 = City   : a skyline of lit windows
-//   2 = Sea    : the sea with the stars and the moon in the water, a far shore, a lighthouse, ships
-// (1 Countryside, 3 Mountain and 4 Highway are on their way.)
-static const int SCENE = 0;
+// Scene: the place the night sky is seen from. -1 shows them one after another, a new one
+// every round (the order is in SCENE_ORDER). Or fix one by its number:
+//   0 = City         : a skyline of lit windows
+//   1 = Countryside  : low hills, farmhouse windows, a small train, a stream of stars
+//   2 = Sea          : the stars and the moon in the water, a far shore, a lighthouse, ships, a whale
+//   3 = Mountains    : jagged ridges, a camp with a fire, tents and a few people
+//   4 = Highway      : a far skyline and an elevated road with headlights and street lamps
+static const int SCENE = -1;
+static const int SCENE_ORDER[5] = { 0, 2, 1, 3, 4 };
+
+// The scene being shown now. It is worked out once per pixel at the start of scene().
+static int g_scene = 0;
 
 // Things in the sky, true = show, false = hide.
 static const bool SHOW_MOON = true;           // drifts across the sky, a new phase every round
@@ -162,9 +169,9 @@ static const float UFO_CHANCE = 0.012;      // 0 = never. 0.012 = about one ever
 
 // More sky events, same idea as the aeroplane and the UFO above.
 // Aurora: slow curtains of green light that turn violet higher up.
-static const uint AURORA_SLOT = 300u;       // seconds per slot
-static const float AURORA_CHANCE = 0.33;    // about once every 15 minutes, for 3 to 4 minutes
-// Scenes can raise this to make the aurora more common (3 = about every 5 minutes).
+static const uint AURORA_SLOT = 900u;       // seconds per slot
+static const float AURORA_CHANCE = 0.17;    // about once every 90 minutes, for 3 to 4 minutes: lucky if you see it
+// Scenes can raise this to make the aurora more common (the mountains use 3).
 static const float AURORA_RATE = 1.0;
 static const float AURORA_BRIGHTNESS = 0.22;   // it used to be 0.40
 static const float AURORA_SWAY = 1.0;          // how fast it moves: 1 = normal
@@ -799,7 +806,10 @@ rain(float2 p, float U, float H, float lt, float env) {
 // The lowest height (fraction of the window) something may fly at in this scene.
 float
 scene_floor() {
-    if (SCENE == 2) return SEA_HORIZON + 0.04;   // keep clear of the water
+    if (g_scene == 2) return SEA_HORIZON + 0.04;   // keep clear of the water
+    if (g_scene == 4) return 0.30;                 // above the far skyline
+    if (g_scene == 1) return 0.38;                 // above the hills
+    if (g_scene == 3) return 0.47;                 // above the peaks
     return FLY_MIN;
 }
 
@@ -1175,18 +1185,21 @@ tanabata(float2 p, float U, float W, float H, uint ts, float fr, float rph, floa
     return acc * vis;
 }
 
-// The rabbit on the moon, as it is seen in Japan: pounding mochi, with long ears, a
-// mallet and a mortar. 26 columns by 20 rows. Every set bit is a dark patch of the moon.
-static const uint RABBIT[20] = {
-    0x0d803fc0u, 0x06c03fc0u, 0x03601f80u, 0x01b00600u, 0x00de0600u,
-    0x007f8600u, 0x003de600u, 0x003ff600u, 0x001fe600u, 0x001ffe00u,
-    0x00fffe00u, 0x01fff600u, 0x03ffe600u, 0x07ffe600u, 0x1fffc600u,
-    0x1fff3fc0u, 0x0fff3fc0u, 0x0fff1fc0u, 0x07ff0fc0u, 0x007f0780u };
+// The rabbit on the moon, leaping across it: a slim silhouette with its ears laid back.
+// 30 columns by 13 rows, in two poses: stretched out (the one it rests in) and gathered
+// for the next hop. Every set bit is a dark patch of the moon.
+static const uint RABBIT_A[13] = {
+    0x00e00000u, 0x007f8000u, 0x003fc000u, 0x00007800u, 0x070fff00u, 0x07ffff80u, 0x03ffffc0u,
+    0x01fffe00u, 0x07ffce00u, 0x1c0003c0u, 0x70000060u, 0xc0000000u, 0x00000000u };
+static const uint RABBIT_B[13] = {
+    0x003f8000u, 0x0007e000u, 0x00007000u, 0x00003e00u, 0x0207ff00u, 0x073fff00u, 0x077fff00u,
+    0x03ffe000u, 0x03ffe000u, 0x03ff3800u, 0x03f81e00u, 0x0fe00380u, 0x3c000000u };
 
 // Tsukimi: a big, full harvest moon with the rabbit on it. The rabbit is drawn
 // twice as large as it is stored, so each of its pixels is 2x2 scene pixels.
+// Every half minute it gathers itself for a moment, then stretches out again.
 float3
-harvest_moon(float2 p, float U, float2 cpx, float vis) {
+harvest_moon(float2 p, float U, float2 cpx, float vis, uint ts, float fr) {
     float R = HARVEST_MOON_RADIUS;
     float2 c = floor(cpx / U);
     float2 g = floor(p / U) - c;
@@ -1194,9 +1207,12 @@ harvest_moon(float2 p, float U, float2 cpx, float vis) {
     if (dist > R * 2.2) return float3(0.0);
     float lit;
     if (dist < R) {
-        int lx = int(floor(g.x / 2.0)) + 13;
-        int row = 9 - int(floor(g.y / 2.0));
-        bool rabbit = row >= 0 && row <= 19 && spr(RABBIT[row], lx);
+        int lx = int(floor(g.x / 2.0)) + 15;
+        int row = 6 - int(floor(g.y / 2.0));
+        float tt = float(ts % 30u) + fr;
+        bool gathered = (tt > 24.0 && tt < 25.2) || (tt > 26.4 && tt < 27.4);
+        bool rabbit = false;
+        if (row >= 0 && row <= 12) rabbit = gathered ? spr(RABBIT_B[row], lx) : spr(RABBIT_A[row], lx);
         // A little mottling, like the dark seas of the real moon.
         float mottle = 0.93 + 0.07 * vnoise(g.x / 9.0 + g.y * 0.37, 5555u);
         lit = (rabbit ? 0.58 : 1.0) * mottle;
@@ -1807,6 +1823,619 @@ sea_shore(float2 p, float U, float W, float H, uint ts, float fr, float bg, floa
 }
 
 // ---------------------------------------------------------------------------
+// Scene 4: the highway. A far, low skyline, and an elevated road in front with
+// a stream of lights. All sizes below are in scene pixels (rows and columns).
+// ---------------------------------------------------------------------------
+
+static const float HW_BASE_ROWS = 30.0;      // the skyline stands on this row
+static const float HW_SKY_SCALE = 0.55;      // the skyline is lower than the city's
+static const float HW_STAR_DIM = 0.45;       // light pollution takes most of the stars
+static const float HW_LAMP_SPACING = 64.0;
+static const float HW_LAMP_ROWS = 38.0;      // height of the lamp heads
+static const float HW_ROW_FAR = 22.0;        // lane rows: top (slow trucks, left), middle (fast cars, left), bottom (cars, right)
+static const float HW_ROW_TRUCK = 16.0;
+static const float HW_ROW_NEAR = 10.0;
+static const float HW_SLOT = 120.0;           // a vehicle slot, in columns
+static const float HW_GLOW_ROOM = 40.0;      // room kept free in front of a vehicle for its glow
+static const float HW_TRAIL_MAX = 24.0;      // the longest light trail
+static const float HW_SPEED_NEAR = 24.0;     // columns per second
+static const float HW_SPEED_FAR = 24.0;
+static const float HW_SPEED_TRUCK = 9.0;
+static const float HW_POLICE_SPEED = 42.0;
+
+float
+hw_base(float U) {
+    return HW_BASE_ROWS * U;
+}
+
+// How busy a stream is at a given moment: sometimes a few cars here and there, sometimes
+// an unbroken line, changing slowly over minutes.
+float
+hw_density(float t, float phase, float lo) {
+    float u = 0.5 + 0.5 * (0.6 * sin(t * 6.2832 / 330.0 + phase) + 0.4 * sin(t * 6.2832 / 137.0 + phase * 2.3));
+    return lerp(lo, 1.0, smoothstep(0.25, 0.75, u));
+}
+
+// One stream of vehicles on a lane. dir = +1 moves right. kind 0 = car, 1 = truck.
+float3
+hw_stream(float2 g, float row, float speed, float dir, float phase, float lo, float len, int kind, float cap,
+          float t, float rain, float lit) {
+    float reach = 6.0 + 3.0 * rain;                    // the reflection on the road stays short
+    float dy0 = g.y - row;
+    if (dy0 > 14.0 || dy0 < -reach - 8.0) return float3(0.0);   // far enough for the glow to have faded
+    float xw = g.x - dir * speed * t;
+    float f = floor(xw / HW_SLOT);
+    uint hs = hash3(uint(int(f)), uint(int(row)), 3030u);
+    // Traffic density is decided when the slot passes x = 0, so it moves along with the cars.
+    float t0 = -dir * (f * HW_SLOT + 0.5 * HW_SLOT) / speed;
+    float dens = hw_density(t0, phase, lo) * cap * (1.0 - 0.45 * rain);
+    if (rnd(hs, 1u) > dens) return float3(0.0);
+
+    // Seen from the side, a vehicle shows one headlamp at the front and one tail lamp at the back.
+    float jit = floor(rnd(hs, 6u) * 5.0) - 2.0;        // its own place in the lane
+    float dy = dy0 - jit;
+    float sz = 0.85 + 0.5 * rnd(hs, 7u);               // light size
+    float tl = 6.0 + 8.0 * rnd(hs, 8u);                // tail light streak
+    bool fwd = dir > 0.0;
+    // Room left round the vehicle in its slot: the glow must have faded away before the slot ends,
+    // or it would be cut off in a straight line.
+    float lo_x = fwd ? (HW_TRAIL_MAX + 2.0) : HW_GLOW_ROOM;
+    float hi_x = fwd ? (HW_SLOT - len - HW_GLOW_ROOM) : (HW_SLOT - len - HW_TRAIL_MAX - 2.0);
+    float cx = f * HW_SLOT + lo_x + floor(rnd(hs, 2u) * (hi_x - lo_x));
+    float lx = xw - cx;                                // 0 .. len along the vehicle
+    float front_x = fwd ? len : 0.0;
+    float rear_x = fwd ? 0.0 : len;
+    float3 head_c = float3(1.0, 0.90, 0.62);
+    float3 tail_c = float3(1.0, 0.10, 0.06);
+    float warm = 0.85 + 0.30 * rnd(hs, 3u);
+    float3 acc = float3(0.0);
+
+    // The headlamp: a bright core and a wide soft glow, a little lower than the body's middle.
+    // In the rain the glow smears sideways, along the road, not down.
+    float sx = 1.0 / (1.0 + 0.8 * rain);
+    float dh = length(float2((lx - front_x) * sx, dy));
+    float core_h = 1.0 - smoothstep(0.8 * sz, 1.6 * sz, dh);
+    float glow_h = exp(-dh / (3.2 * sz)) * 0.55 + exp(-dh / (8.0 * sz)) * 0.12;
+    // The tail lamp: smaller and redder, with a short streak behind it.
+    float dt = length(float2((lx - rear_x) * sx, dy));
+    float core_t = 1.0 - smoothstep(0.6 * sz, 1.3 * sz, dt);
+    float glow_t = exp(-dt / (2.4 * sz)) * 0.45 + exp(-dt / (6.0 * sz)) * 0.08;
+    float k_h = 1.0, k_t = 1.0;
+    if (kind == 1) { k_h = 0.8; k_t = 0.8; }
+    acc += head_c * (warm * k_h * (core_h + glow_h));
+    acc += tail_c * (warm * k_t * (core_t + glow_t));
+
+    float behind = fwd ? (rear_x - lx) : (lx - rear_x);
+    float tlen = (kind == 1 ? 0.6 : 1.0) * tl;
+    if (behind > 0.0 && behind < tlen) {
+        float line_a = 1.0 - smoothstep(0.3, 1.1, abs(dy));
+        acc += tail_c * (0.30 * warm * line_a * pow(1.0 - behind / tlen, 1.6));
+    }
+
+    if (kind == 1) {
+        // A truck: amber marker lights along the top and the side.
+        if (lx >= 0.0 && lx <= len) {
+            float m = step(frac(lx / 3.0), 0.34);
+            if (abs(dy - 3.0) < 0.7) acc += float3(1.0, 0.55, 0.08) * (0.7 * m);
+            if (abs(dy) < 0.7 && lx > 2.0 && lx < len - 2.0) acc += float3(1.0, 0.55, 0.08) * (0.4 * m);
+        }
+    }
+
+    // The reflections of both lamps on the road below, a vertical smear.
+    if (dy < -1.0) {
+        float k = (-dy - 1.0) / reach;
+        float at_h = step(abs(lx - front_x), 0.9 * sz);
+        float at_t = step(abs(lx - rear_x), 0.9 * sz);
+        acc += (head_c * at_h + tail_c * at_t * 0.8) * ((0.28 + 0.10 * rain) * (1.0 - k) * (1.0 - k));
+    }
+    return acc * lit;
+}
+
+// The whole road, lamps, bokeh and glow: everything the highway adds besides the skyline.
+float3
+highway(float2 p, float U, float W, float H, uint ts, float fr, float bg, float rain, float act, float2 vp_dummy) {
+    float2 g = floor(p / U);
+    float t = float(ts % 21600u) + fr;
+    float lit = smoothstep(0.0, 0.2, bg);
+    float3 acc = float3(0.0);
+    float base = HW_BASE_ROWS;
+
+    // The city glow over the horizon, warm and low.
+    if (g.y >= base) {
+        float h = (g.y - base) / (0.30 * (H / U));
+        acc += float3(1.0, 0.55, 0.22) * (0.06 * lit * (1.0 - smoothstep(0.0, 1.0, h)));
+    }
+
+    if (g.y < base) {
+        // The rail along the road's edge, and the deck's edge below it.
+        if (g.y == 5.0 && (int(g.x) & 3) == 0) acc += float3(0.30, 0.22, 0.12) * (0.4 * lit);
+        if (g.y == 4.0) acc += float3(0.20, 0.15, 0.10) * (0.18 * lit);
+    }
+
+    // Three lanes. From the top: slow trucks going left, fast cars going left, and cars going right.
+    // Traffic and the police car. This reaches above the road's edge so that the glow of the
+    // vehicles is not cut off in a straight line there.
+    if (g.y < base + 18.0) {
+        acc += hw_stream(g, HW_ROW_TRUCK, HW_SPEED_FAR, -1.0, 1.7, 0.10, 12.0, 0, 1.0, t, rain, lit);
+        acc += hw_stream(g, HW_ROW_TRUCK, HW_SPEED_FAR * 1.4, -1.0, 2.9, 0.00, 12.0, 0, 1.0, t, rain, lit);
+        acc += hw_stream(g, HW_ROW_FAR, HW_SPEED_TRUCK, -1.0, 4.1, 0.05, 14.0, 1, 1.0, t, rain, lit) * 0.9;
+        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_NEAR, 1.0, 0.4, 0.12, 12.0, 0, 1.0, t, rain, lit);
+        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_NEAR * 1.6, 1.0, 5.2, 0.00, 12.0, 0, 1.0, t, rain, lit);
+        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_NEAR * 1.25, 1.0, 3.7, 0.00, 12.0, 0, 1.0, t, rain, lit);
+        // Now and then a truck in the near lane too, slower than the cars.
+        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_TRUCK * 1.4, 1.0, 6.1, 0.00, 14.0, 1, 0.45, t, rain, lit) * 0.9;
+
+        // The police car: very rarely, fast in the near lane, with its flashers.
+        Event e_pol = make_event(ts, fr, 300u, 0.10, 14.0, 0.0, 6161u);
+        if (e_pol.active) {
+            float ev = event_env(e_pol, 1.0);
+            float cx = e_pol.lt * HW_POLICE_SPEED - 20.0;
+            float dxp = g.x - cx;
+            float dyp = g.y - (HW_ROW_NEAR + 2.0);
+            bool phase_a = frac(e_pol.lt * 4.0) < 0.5;
+            float3 ca = phase_a ? float3(1.0, 0.08, 0.05) : float3(0.1, 0.25, 1.0);
+            float3 cb = phase_a ? float3(0.1, 0.25, 1.0) : float3(1.0, 0.08, 0.05);
+            float da = length(float2(dxp - 1.0, dyp));
+            float db = length(float2(dxp - 4.0, dyp));
+            acc += ca * ((1.0 - smoothstep(0.6, 6.0, da)) * 1.2) * ev;
+            acc += cb * ((1.0 - smoothstep(0.6, 6.0, db)) * 0.8) * ev;
+            // Its headlights.
+            float dh = length(float2(dxp - 8.0, g.y - HW_ROW_NEAR));
+            acc += float3(1.0, 0.92, 0.7) * ((1.0 - smoothstep(0.5, 2.5, dh)) * ev);
+        }
+    }
+
+    // Street lamps along the road, evenly spaced, a few of them dead.
+    float k = floor((g.x + 0.5 * HW_LAMP_SPACING) / HW_LAMP_SPACING);
+    float lxr = g.x - k * HW_LAMP_SPACING;
+    uint hk = hash2(uint(int(k)), 8181u);
+    if (rnd(hk, 1u) > 0.06) {
+        float lamp_on = lit;
+        float dxl = lxr;
+        if (abs(dxl) < 0.6 && g.y >= 6.0 && g.y < HW_LAMP_ROWS) acc += float3(0.10, 0.09, 0.07) * lamp_on;
+        float2 head_pos = float2(0.0, HW_LAMP_ROWS);
+        float d = length(float2(dxl, g.y - head_pos.y));
+        acc += float3(1.0, 0.55, 0.16) * lamp_on * ((1.0 - smoothstep(1.0, 2.4, d)) * 0.9 + 0.38 * exp(-d * d / 21.0) + 0.14 * exp(-d * d / 150.0));
+        // A pool of light on the road under it, and on the wet road a long streak.
+        float2 pool = float2(dxl, (g.y - 12.0) * 2.2);
+        if (g.y < base) acc += float3(1.0, 0.5, 0.15) * (lamp_on * 0.07 * exp(-dot(pool, pool) / 260.0));
+        if (rain > 0.0 && g.y < 22.0 && g.y > 5.0 && abs(dxl) < 1.2)
+            acc += float3(1.0, 0.55, 0.16) * (lamp_on * rain * 0.35 * (1.0 - (22.0 - g.y) / 17.0));
+    }
+
+    // In the rain, the lights of the city and the lamps blur into big soft discs.
+    if (rain > 0.0 && g.y >= base) {
+        float cw = 36.0, ch = 28.0;
+        float cxi = floor(g.x / cw);
+        float cyi = floor((g.y - base) / ch);
+        if (cyi >= 0.0 && cyi < 4.0) {
+            uint hb = hash3(uint(int(cxi)), uint(int(cyi)), 4141u);
+            if (rnd(hb, 1u) < 0.5) {
+                float2 c = float2(cxi * cw + 7.0 + rnd(hb, 2u) * 22.0, base + cyi * ch + 7.0 + rnd(hb, 3u) * 14.0);
+                float rr = 4.0 + 2.5 * rnd(hb, 4u);
+                float d = length(float2(g.x, g.y) - c);
+                float tw = 0.7 + 0.3 * sin(t * 0.5 + rnd(hb, 5u) * 6.283);
+                float3 col = float3(1.0, 0.70, 0.35);
+                float ch5 = rnd(hb, 6u);
+                if (ch5 > 0.80) col = float3(1.0, 0.25, 0.18);
+                else if (ch5 > 0.60) col = float3(0.55, 0.75, 1.0);
+                else if (ch5 > 0.40) col = float3(1.0, 0.95, 0.80);
+                float disc = (1.0 - smoothstep(rr * 0.7, rr, d)) * 0.8 + exp(-pow((d - rr * 0.85) / 0.9, 2.0)) * 0.35;
+                acc += col * (disc * 0.16 * tw * rain * lit);
+            }
+        }
+    }
+    return acc;
+}
+
+// ---------------------------------------------------------------------------
+// Scene 1: the countryside. Two layers of low hills, a few farmhouse windows,
+// a lamp, a far road, and now and then a little train. Sizes are in scene pixels.
+// ---------------------------------------------------------------------------
+
+static const float CS_FAR_BASE = 0.22;       // heights of the hills, as a share of the window
+static const float CS_FAR_AMP = 0.14;
+static const float CS_NEAR_BASE = 0.08;
+static const float CS_NEAR_AMP = 0.11;
+static const float CS_TRAIN_ROW = 0.055;     // the track, in front of the hills, behind the paddies
+static const float CS_PADDY_TOP = 0.043;     // the paddies fill the bottom of the window up to here
+static const float CS_TRAIN_CAR = 17.0;      // one car, with the gap, in columns
+static const float CS_TRAIN_SECONDS = 60.0;  // how long a train takes to cross the window
+
+// The top of a hill layer at column gx, in rows. layer 0 is the far one.
+float
+cs_ridge(float gx, int layer, uint seed, float Hc) {
+    float b = layer == 0 ? CS_FAR_BASE : CS_NEAR_BASE;
+    float a = layer == 0 ? CS_FAR_AMP : CS_NEAR_AMP;
+    float l1 = layer == 0 ? 120.0 : 85.0;
+    float l2 = layer == 0 ? 47.0 : 31.0;
+    uint s = seed + uint(layer) * 131u;
+    float n = 0.65 * vnoise(gx / l1, s) + 0.35 * vnoise(gx / l2, s + 7u);
+    return floor((b + a * n) * Hc);
+}
+
+// Big stars: a few stars that are much larger and brighter than the rest, with little
+// rays, twinkling slowly. Far from the city lights the sky is full of them.
+float3
+big_stars(float2 p, float U, uint ts, float fr, float vis) {
+    float CELL = 26.0;
+    float2 g = floor(p / U);
+    float2 cell = floor(g / CELL);
+    uint hc = hash3(uint(int(cell.x) + 1024), uint(int(cell.y) + 1024), 8820u);
+    if (rnd(hc, 0u) > 0.34) return float3(0.0);
+    float2 pos = cell * CELL + float2(4.0 + floor(rnd(hc, 1u) * 18.0), 4.0 + floor(rnd(hc, 2u) * 18.0));
+    float2 d = g - pos;
+    float r1 = abs(d.x) + abs(d.y);
+    if (r1 > 3.0) return float3(0.0);
+    float t = float(ts % 600u) + fr;
+    float tw = 0.65 + 0.35 * sin(t * (0.6 + 1.6 * rnd(hc, 3u)) + 6.2832 * rnd(hc, 4u));
+    bool large = rnd(hc, 5u) > 0.55;
+    float a = 0.0;
+    if (r1 == 0.0) a = 1.0;
+    else if (r1 == 1.0) a = 0.55;
+    else if (large && r1 == 2.0 && (d.x == 0.0 || d.y == 0.0)) a = 0.35;
+    else if (large && r1 == 3.0 && (d.x == 0.0 || d.y == 0.0)) a = 0.15;
+    float3 tint = lerp(float3(0.85, 0.92, 1.0), float3(1.0, 0.90, 0.70), step(0.7, rnd(hc, 6u)));
+    float join = saturate((vis - rnd(hc, 7u) * 0.9) * 8.0);
+    return tint * (a * tw * (large ? 1.0 : 0.75) * join);
+}
+
+// Everything the countryside adds besides stars and the sky. covered is set where a hill is
+// in front of the sky.
+float3
+countryside(float2 p, float U, float W, float H, uint ts, float fr, float bg, float sg, float act,
+            uint round_n, float moon_x, float moon_str, out bool covered, out float sky_h) {
+    float2 g = floor(p / U);
+    float Hc = H / U;
+    float Wc = W / U;
+    uint seed = 9100u + round_n % 61u;
+    float tm = float(ts % 21600u) + fr;
+    float far_y = cs_ridge(g.x, 0, seed, Hc);
+    float near_y = cs_ridge(g.x, 1, seed, Hc);
+    float lit = smoothstep(0.0, 0.2, bg);
+    float3 haze = float3(0.55, 0.65, 1.0);
+    float3 acc = float3(0.0);
+    covered = false;
+    sky_h = g.y - far_y;                               // rows above the far hills
+
+    // The hills are dark; the sky behind them glows a little near the horizon, which is
+    // what shows their outline. The far hills are a touch lighter than the near ones.
+    if (g.y < near_y) {
+        covered = true;
+        // The paddies in front: still water that holds a faint copy of the sky and its stars.
+        if (g.y < floor(CS_PADDY_TOP * Hc)) {
+            float fxp = floor(g.x / 52.0);
+            float lxp = g.x - fxp * 52.0;
+            float byp = floor(g.y / 9.0);
+            float lyp = g.y - byp * 9.0;
+            uint hp = hash3(uint(int(fxp)), uint(int(byp)), seed + 91u);
+            if (lxp >= 2.0 && lyp >= 1.0 && rnd(hp, 0u) > 0.15) {
+                acc += float3(0.45, 0.55, 0.90) * (0.022 * sg);
+                float gl = step(0.988, rnd(hash3(uint(int(g.x)), uint(int(g.y)), 8810u + ts / 2u)));
+                acc += float3(0.85, 0.90, 1.0) * (gl * 0.55 * sg);
+                // The moon's path on the water: a faint broken streak below the moon, wider
+                // towards us, kept dim so it does not drown the fireflies.
+                float padtop = floor(CS_PADDY_TOP * Hc);
+                float shim = vnoise(g.y * 0.7 + tm * 0.8, 8830u);
+                float hwm = 3.0 + (padtop - g.y) * 0.45;
+                float path = 1.0 - smoothstep(0.0, hwm, abs(g.x - moon_x) + (shim - 0.5) * 6.0);
+                float dash = smoothstep(0.35, 0.75, vnoise(g.x * 0.35 + tm * 0.5 + g.y * 3.1, 8832u));
+                acc += float3(1.0, 0.90, 0.62) * (moon_str * path * dash * 0.45);
+            }
+        }
+    } else if (g.y < far_y) {
+        covered = true;
+        acc += haze * (0.018 * sg);
+    } else {
+        float h = (g.y - far_y) / (0.30 * Hc);
+        acc += haze * (0.05 * sg * (1.0 - smoothstep(0.0, 1.0, h)));
+    }
+
+    // Farmhouse windows on the near hill: a pair of small warm lights here and there.
+    float s = floor(g.x / 45.0);
+    uint hw = hash2(uint(int(s)), seed + 17u);
+    if (rnd(hw, 1u) < 0.65) {
+        float wx = s * 45.0 + 8.0 + floor(rnd(hw, 2u) * 28.0);
+        float dxw = g.x - wx;
+        if (dxw > -6.0 && dxw < 10.0) {
+            float wy = cs_ridge(wx, 1, seed, Hc) - 6.0;
+            float on = step(0.3, rnd(hash3(uint(int(s)), ts / 120u, 3u), 0u));
+            float2 d = float2(dxw, g.y - wy);
+            float3 wc = float3(1.0, 0.72, 0.35);
+            if (d.y >= 0.0 && d.y < 2.0 && ((d.x >= 0.0 && d.x < 2.0) || (d.x >= 4.0 && d.x < 6.0 && rnd(hw, 3u) < 0.6)))
+                acc += wc * (0.9 * on * lit);
+            acc += wc * (0.10 * on * lit * exp(-dot(d - float2(1.0, 0.5), d - float2(1.0, 0.5)) / 18.0));
+        }
+    }
+
+    // A few lights on the far hill too, smaller and dimmer.
+    {
+        float sf = floor(g.x / 60.0);
+        uint hf = hash2(uint(int(sf)), seed + 29u);
+        if (rnd(hf, 1u) < 0.4) {
+            float fx0 = sf * 60.0 + 6.0 + floor(rnd(hf, 2u) * 45.0);
+            float fy0 = cs_ridge(fx0, 0, seed, Hc) - 5.0;
+            float onf = step(0.3, rnd(hash3(uint(int(sf)), ts / 150u, 4u), 0u));
+            if (g.x == fx0 && g.y == fy0) acc += float3(1.0, 0.72, 0.35) * (0.55 * onf * lit);
+        }
+    }
+
+    // One street lamp on the hill.
+    float lamp_x = floor((0.2 + 0.6 * rnd(hash2(round_n, 5151u))) * Wc);
+    {
+        float base_y = cs_ridge(lamp_x, 1, seed, Hc);
+        float2 d = float2(g.x - lamp_x, g.y - (base_y + 13.0));
+        if (abs(d.x) < 0.6 && g.y >= base_y && g.y < base_y + 13.0) acc += float3(0.10, 0.09, 0.07) * lit;
+        float r2 = dot(d, d);
+        acc += float3(1.0, 0.60, 0.20) * (lit * ((1.0 - smoothstep(1.0, 2.2, sqrt(r2))) * 0.9 + 0.38 * exp(-r2 / 21.0) + 0.12 * exp(-r2 / 150.0)));
+    }
+
+    // A car far away on a road over the far hill: two tiny lights crossing slowly.
+    Event ec = make_event(ts, fr, 120u, 0.4, 70.0, 0.0, 6363u);
+    if (ec.active) {
+        bool right = rnd(ec.h, 1u) > 0.5;
+        float xp = floor(ec.lt / 70.0 * (Wc + 16.0) - 8.0);
+        if (!right) xp = Wc - 1.0 - xp;
+        // A country road is not smooth: now and then the car jolts up a row.
+        float jolt = step(1.3, sin(ec.lt * 9.0) + sin(ec.lt * 5.3));
+        float yp = cs_ridge(xp, 0, seed, Hc) - 1.0 + jolt;
+        float hx = right ? 3.0 : -3.0;
+        float2 dh = g - float2(xp + hx, yp);
+        float2 dt = g - float2(xp, yp);
+        acc += float3(1.0, 0.95, 0.80) * (0.8 * act * (step(dot(dh, dh), 0.5) + 0.2 * exp(-dot(dh, dh) / 3.0)));
+        acc += float3(1.0, 0.15, 0.10) * (0.6 * act * (step(dot(dt, dt), 0.5) + 0.2 * exp(-dot(dt, dt) / 3.0)));
+    }
+
+    // The train, about every ten minutes: lit windows, a headlight, and the crossing flashers
+    // blinking while it passes. It runs along the foot of the hills, behind the paddies.
+    Event et = make_event(ts, fr, 600u, 0.9, CS_TRAIN_SECONDS, 0.0, 7272u);
+    if (et.active) {
+        float ty = floor(CS_TRAIN_ROW * Hc);
+        float n = 1.0 + floor(rnd(et.h, 1u) * 5.0);
+        float len = n * CS_TRAIN_CAR;
+        bool right = rnd(et.h, 2u) > 0.5;
+        float xx = right ? g.x : Wc - 1.0 - g.x;
+        float head = -20.0 + (et.lt / CS_TRAIN_SECONDS) * (Wc + 40.0 + len);
+        float tg = lit * act;
+        float rel = head - xx;
+        float dy = g.y - ty;
+        {
+            if (rel >= 0.0 && rel < len && dy >= 0.0 && dy < 4.0) {
+                float ci = floor(rel / CS_TRAIN_CAR);
+                float lc = rel - ci * CS_TRAIN_CAR;
+                if (lc < 16.0) {
+                    if (dy == 0.0 || dy == 3.0) {
+                        acc += float3(0.30, 0.32, 0.40) * (0.20 * tg);
+                    } else if (lc >= 1.0 && lc < 15.0 && fmod(lc - 1.0, 5.0) < 3.0) {
+                        float dark = step(0.12, rnd(hash3(uint(int(ci)), uint(int((lc - 1.0) / 5.0)), et.h), 0u));
+                        acc += float3(1.0, 0.93, 0.72) * (0.8 * dark * tg);
+                    } else {
+                        acc += float3(0.30, 0.32, 0.40) * (0.10 * tg);
+                    }
+                }
+            }
+            // The headlight and its glow.
+            float2 dl = float2(xx - head - 1.0, dy - 1.5);
+            acc += float3(1.0, 0.95, 0.80) * (tg * (step(dot(dl, dl), 1.2) * 0.9 + 0.45 * exp(-dot(dl, dl) / 12.0)));
+        }
+        // The crossing: two red lamps on a pole that blink one after the other while the
+        // train is near.
+        float xc = floor((0.2 + 0.6 * rnd(et.h, 3u)) * Wc);
+        float xcx = right ? xc : Wc - 1.0 - xc;
+        if (head > xcx - 70.0 && head - len < xcx + 8.0) {
+            float ph = step(0.5, frac(tm * 1.5));
+            float2 dp = g - float2(xc, ty);
+            if (abs(dp.x) < 0.6 && dp.y >= 0.0 && dp.y < 9.0) acc += float3(0.10, 0.09, 0.08) * lit;
+            float2 l1 = g - float2(xc - 2.0, ty + 9.0);
+            float2 l2 = g - float2(xc + 2.0, ty + 9.0);
+            float r1 = dot(l1, l1);
+            float r2 = dot(l2, l2);
+            acc += float3(1.0, 0.08, 0.05) * (lit * (ph * (step(r1, 1.2) * 0.9 + 0.5 * exp(-r1 / 6.0)) + (1.0 - ph) * (step(r2, 1.2) * 0.9 + 0.5 * exp(-r2 / 6.0))));
+        }
+    }
+    return acc;
+}
+
+// Fireflies that glow: big soft green lights drifting just above the ground, blinking.
+float3
+fireflies_glow(float2 p, float U, float H, uint ts, float fr, float vis) {
+    float CELL = 34.0;
+    float2 g = floor(p / U);
+    float2 cell = floor(g / CELL);
+    if ((cell.y + 1.0) * CELL * U > FIREFLY_Y_MAX * H) return float3(0.0);
+    uint hc = hash3(uint(int(cell.x) + 1024), uint(int(cell.y) + 1024), 8800u);
+    if (rnd(hc, 0u) > FIREFLY_DENSITY) return float3(0.0);
+
+    float t = float(ts % 600u) + fr;
+    float w = 0.0104720;
+    float k1 = 20.0 + floor(20.0 * rnd(hc, 1u));
+    float k2 = 20.0 + floor(20.0 * rnd(hc, 2u));
+    float2 base = float2(12.0 + 10.0 * rnd(hc, 3u), 12.0 + 10.0 * rnd(hc, 4u));
+    float2 pos = cell * CELL + base
+               + float2(sin(t * w * k1 + 6.2832 * rnd(hc, 5u)) * 10.0,
+                        sin(t * w * k2 + 6.2832 * rnd(hc, 6u)) * 6.0);
+    float2 d = g - floor(pos);
+    float bk = 70.0 + floor(70.0 * rnd(hc, 7u));       // a slow blink, every 4 to 9 s
+    float on = smoothstep(0.0, 0.95, sin(t * w * bk + 6.2832 * rnd(hc, 8u)));
+    float r2 = dot(d, d);
+    float a = (1.0 - smoothstep(0.8, 1.8, sqrt(r2))) + 0.45 * exp(-r2 / 7.0) + 0.10 * exp(-r2 / 40.0);
+    return FIREFLY_COLOR * (a * on * vis);
+}
+
+// ---------------------------------------------------------------------------
+// Scene 3: the mountains. Jagged ridges against a faint glow, and a camp on a flat
+// meadow: tents lit from inside, a fire with rising sparks, and one to five people
+// sitting round it. A stream runs along the bottom. Sizes are in scene pixels.
+// ---------------------------------------------------------------------------
+
+static const float MT_FAR_BASE = 0.16;       // heights of the ridges, as a share of the window
+static const float MT_FAR_AMP = 0.28;
+static const float MT_NEAR_BASE = 0.07;
+static const float MT_NEAR_AMP = 0.14;
+static const float MT_CAMP_ROW = 0.075;      // the meadow where the camp stands
+static const float MT_STREAM_ROW = 0.03;     // the stream, near the bottom
+
+// The top of a ridge at column gx, in rows. layer 0 is the far one. Ridged noise gives
+// sharp peaks; the near ridge is flattened round the camp.
+float
+mt_ridge(float gx, int layer, uint seed, float Hc, float camp_x) {
+    float b = layer == 0 ? MT_FAR_BASE : MT_NEAR_BASE;
+    float a = layer == 0 ? MT_FAR_AMP : MT_NEAR_AMP;
+    float l1 = layer == 0 ? 95.0 : 70.0;
+    float l2 = layer == 0 ? 28.0 : 22.0;
+    uint s = seed + uint(layer) * 131u;
+    float r1 = 1.0 - abs(2.0 * vnoise(gx / l1, s) - 1.0);
+    float r2 = 1.0 - abs(2.0 * vnoise(gx / l2, s + 7u) - 1.0);
+    float h = floor((b + a * (0.7 * r1 + 0.3 * r2)) * Hc);
+    if (layer == 1) h = lerp(h, floor(MT_CAMP_ROW * Hc), 1.0 - smoothstep(62.0, 95.0, abs(gx - camp_x)));
+    return h;
+}
+
+// How many people sit round the fire this round: one to five.
+float
+mt_people(uint round_n) {
+    float r = rnd(hash2(round_n, 6161u));
+    return r < 0.35 ? 1.0 : (r < 0.65 ? 2.0 : (r < 0.85 ? 3.0 : (r < 0.95 ? 4.0 : 5.0)));
+}
+
+// A seated person as 7 by 5 cells, facing right. bit 6 is the leftmost column.
+bool
+mt_person_bit(int row, int col) {
+    uint m = row == 0 || row == 1 ? 0x18u : (row == 2 ? 0x38u : (row == 3 ? 0x3Eu : 0x3Fu));
+    return col >= 0 && col < 7 && ((m >> uint(6 - col)) & 1u) != 0u;
+}
+
+float3
+mountain(float2 p, float U, float W, float H, uint ts, float fr, float bg, float sg, float act,
+         uint round_n, float moon_x, float moon_str, float rain, out bool covered, out float sky_h) {
+    float2 g = floor(p / U);
+    float Hc = H / U;
+    float Wc = W / U;
+    uint seed = 9300u + round_n % 53u;
+    float tm = float(ts % 21600u) + fr;
+    float camp_x = floor((0.3 + 0.4 * rnd(hash2(round_n, 6262u))) * Wc);
+    float camp_y = floor(MT_CAMP_ROW * Hc);
+    float far_y = mt_ridge(g.x, 0, seed, Hc, camp_x);
+    float near_y = mt_ridge(g.x, 1, seed, Hc, camp_x);
+    float lit = smoothstep(0.0, 0.2, bg);
+    float3 haze = float3(0.50, 0.62, 1.0);
+    float3 acc = float3(0.0);
+    covered = false;
+    sky_h = g.y - far_y;
+
+    // Ridges are dark; the sky behind them glows a little, which shows their outline.
+    if (g.y < near_y) {
+        covered = true;
+        // The stream: a thin ribbon of still water that holds the sky, the stars and the moon.
+        float sy = floor(MT_STREAM_ROW * Hc + 3.0 * sin(g.x / 31.0 + float(seed % 7u)));
+        if (abs(g.y - sy) < 1.6) {
+            acc += float3(0.45, 0.55, 0.90) * (0.03 * sg);
+            float gl = step(0.985, rnd(hash3(uint(int(g.x)), uint(int(g.y)), 8910u + ts / 2u)));
+            acc += float3(0.85, 0.90, 1.0) * (gl * 0.55 * sg);
+            float shim = vnoise(g.y * 0.9 + tm * 0.8, 8930u);
+            float path = 1.0 - smoothstep(0.0, 5.0, abs(g.x - moon_x) + (shim - 0.5) * 6.0);
+            float dash = smoothstep(0.35, 0.75, vnoise(g.x * 0.35 + tm * 0.5, 8932u));
+            acc += float3(1.0, 0.90, 0.62) * (moon_str * path * dash * 0.45);
+        }
+    } else if (g.y < far_y) {
+        covered = true;
+        acc += haze * (0.018 * sg);
+        // The moon catches the peaks on the side that faces it.
+        if (g.y >= far_y - 2.0) {
+            float sl = mt_ridge(g.x + 1.0, 0, seed, Hc, camp_x) - mt_ridge(g.x - 1.0, 0, seed, Hc, camp_x);
+            float toward = (moon_x > g.x) ? -sl : sl;
+            float face = toward > 0.0 ? 1.0 : 0.3;
+            float fall = 1.0 - smoothstep(0.15, 0.8, abs(moon_x - g.x) / Wc);
+            acc += float3(0.80, 0.85, 1.0) * (0.22 * moon_str * face * fall * (g.y >= far_y - 1.0 ? 1.0 : 0.5));
+        }
+    } else {
+        float h = (g.y - far_y) / (0.30 * Hc);
+        acc += haze * (0.05 * sg * (1.0 - smoothstep(0.0, 1.0, h)));
+    }
+
+    // The camp.
+    float dxc = g.x - camp_x;
+    // The box is wide enough for every glow to have faded before its edge, or the edge would show.
+    if (abs(dxc) < 150.0 && g.y < camp_y + 70.0) {
+        float n = mt_people(round_n);
+        float flick = 0.75 + 0.25 * vnoise(tm * 11.0, 8901u) + 0.10 * vnoise(tm * 27.0, 8902u);
+        // Now and then a log goes on and the fire flares up.
+        Event ef = make_event(ts, fr, 75u, 0.5, 8.0, 0.0, 7373u);
+        float flare = ef.active ? smoothstep(0.0, 0.4, ef.lt) * (1.0 - smoothstep(1.0, 6.0, ef.lt)) : 0.0;
+        // In the rain everybody is in the tent: the fire goes out and the people are gone,
+        // and only the tents stay lit. It fades over the first seconds of rain.
+        float fi = (1.0 - smoothstep(0.0, 0.6, saturate(rain))) * lit;
+
+        // Tents, lit from inside by a lantern: more of them when there are more people.
+        float tents[3] = { -30.0, 34.0, -54.0 };
+        for (int k = 0; k < 3; k++) {
+            if (k == 1 && n < 3.0) continue;
+            if (k == 2 && n < 5.0) continue;
+            float tx = camp_x + tents[k];
+            float dx = g.x - tx;
+            float h = g.y - camp_y;
+            if (abs(dx) < 26.0 && h > -16.0 && h < 24.0) {
+                float tint = 0.85 + 0.3 * rnd(hash2(round_n, 6300u + uint(k)));
+                float3 tc = float3(1.0, 0.62, 0.25) * tint;
+                if (h >= 0.0 && h < 9.0) {
+                    float hw = floor(7.0 * (1.0 - h / 9.0));
+                    if (abs(dx) <= hw) {
+                        float body = 0.26;
+                        if (abs(dx) < 0.6 && h < 5.0) body = 0.62;       // the door
+                        if (abs(dx) >= hw - 0.5) body = 0.10;            // the edge of the cloth
+                        acc += tc * (body * lit);
+                    }
+                }
+                acc += tc * (0.09 * lit * exp(-(dx * dx + (h - 4.0) * (h - 4.0)) / 110.0));
+            }
+        }
+
+        // The fire: logs, flames, a warm glow on everything near it.
+        float dyl = g.y - camp_y;
+        if (dyl >= 0.0 && dyl < 2.0 && abs(dxc) <= 3.0) acc += float3(0.35, 0.14, 0.04) * (0.9 * fi * (0.6 + 0.4 * flick));
+        float fh = 3.0 + 2.5 * vnoise(tm * 8.0, 8903u) + 3.5 * flare;
+        float dyf = g.y - camp_y - 1.0;
+        if (dyf >= 0.0 && dyf < fh) {
+            float tt = dyf / fh;
+            float sway = sin(tm * 9.0 + dyf) * 0.8 * tt;
+            if (abs(dxc - sway) <= 2.5 * (1.0 - tt) + 0.5)
+                acc += lerp(float3(1.0, 0.85, 0.35), float3(1.0, 0.25, 0.05), tt) * (0.95 * fi * flick);
+        }
+        float r2 = dxc * dxc + (g.y - camp_y - 2.0) * (g.y - camp_y - 2.0);
+        acc += float3(1.0, 0.50, 0.15) * (fi * flick * (1.0 + 0.8 * flare) * (0.30 * exp(-r2 / 338.0) + 0.035 * exp(-r2 / 1100.0)));
+
+        // Sparks that rise, drift and die out; a burst when the fire flares.
+        if (abs(dxc) < 16.0 && g.y > camp_y && g.y < camp_y + 28.0) {
+            int nsp = 6 + int(8.0 * flare);
+            for (int k = 0; k < 14; k++) {
+                if (k >= nsp) break;
+                uint hk = hash2(uint(k), 6400u);
+                float period = 1.6 + 1.6 * rnd(hk, 1u);
+                float u = frac(tm / period + rnd(hk, 2u));
+                float xo = (rnd(hk, 3u) - 0.5) * 8.0 * u + sin(tm * 3.0 + float(k)) * 1.5 * u;
+                float yo = 2.0 + u * 24.0;
+                if (abs(g.x - (camp_x + floor(xo))) < 0.5 && abs(g.y - (camp_y + floor(yo))) < 0.5)
+                    acc += float3(1.0, 0.70, 0.20) * (pow(1.0 - u, 1.2) * fi);
+            }
+        }
+
+        // The people, sitting on the ground and facing the fire, lit by it.
+        float offs[5] = { -9.0, 9.0, -16.0, 16.0, 23.0 };
+        for (int k = 0; k < 5; k++) {
+            if (float(k) >= n) break;
+            float o = offs[k];
+            bool left = o < 0.0;
+            float lx = g.x - (camp_x + o - 3.0);
+            int col = left ? int(floor(lx)) : 6 - int(floor(lx));
+            int row = int(floor(camp_y + 4.0 - g.y));
+            if (lx >= 0.0 && lx < 7.0 && row >= 0 && row < 5 && mt_person_bit(row, col))
+                acc += float3(1.0, 0.55, 0.25) * ((row < 2 ? 0.32 : 0.24) * fi * (0.6 + 0.4 * flick));
+        }
+    }
+    return acc;
+}
+
+// ---------------------------------------------------------------------------
 // The whole scene
 // ---------------------------------------------------------------------------
 
@@ -1854,6 +2483,9 @@ scene(float2 p, float2 vp, uint ts, float fr,
         round_n = ts / round_len();
     }
 
+    // Which scene this round is set in: a fixed one, or the next in the order.
+    g_scene = SCENE < 0 ? SCENE_ORDER[int(round_n % 5u)] : SCENE;
+
     float cyc_ph = (BUILDUP_PERIOD > 0u) ? round_ph : (float(ts % 300u) + fr) / 300.0;
 
     float3 fx = float3(0.0);
@@ -1873,10 +2505,11 @@ scene(float2 p, float2 vp, uint ts, float fr,
     float star_dim = (SHOW_MOON || SEASON == 5)
         ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis) : 1.0;
     star_dim *= 1.0 - STAR_RAIN_DIM * saturate(rain_env);
+    if (g_scene == 4) star_dim *= HW_STAR_DIM;
     float sky_clear = (1.0 - saturate(rain_env)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
 
     bool covered = false;
-    if (SCENE == 2) {
+    if (g_scene == 2) {
         // The sea: below the horizon there is water, above it the sky.
         float hy = sea_horizon(vp.y, U);
         if (p.y < hy) {
@@ -1886,6 +2519,37 @@ scene(float2 p, float2 vp, uint ts, float fr,
             covered = true;
         } else {
             fx += sea_shore(p, U, vp.x, vp.y, ts, fr, bgrowth, beacon_on, act_gate, round_n);
+        }
+    } else if (g_scene == 1) {
+        // The countryside: hills in front of a faintly glowing sky.
+        float sky_h;
+        fx += countryside(p, U, vp.x, vp.y, ts, fr, bgrowth, min(sgrowth, 1.0), act_gate, round_n,
+                         moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.12 * vp.y, 0.30 * vp.y, moon_c.y), covered, sky_h);
+        // Stars fade out just above the hills, as they do near a real horizon.
+        star_dim *= smoothstep(1.0, 0.09 * vp.y / U, sky_h);
+    } else if (g_scene == 3) {
+        // The mountains: jagged ridges, a camp, a stream.
+        float sky_h;
+        fx += mountain(p, U, vp.x, vp.y, ts, fr, bgrowth, min(sgrowth, 1.0), act_gate, round_n,
+                       moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.12 * vp.y, 0.30 * vp.y, moon_c.y),
+                       saturate(rain_env), covered, sky_h);
+        star_dim *= smoothstep(1.0, 0.09 * vp.y / U, sky_h);
+    } else if (g_scene == 4) {
+        // The highway: the road is in front, the far skyline stands on its edge.
+        float by = hw_base(U);
+        fx += highway(p, U, vp.x, vp.y, ts, fr, bgrowth, saturate(rain_env), act_gate, vp);
+        if (p.y < by) {
+            covered = true;
+        } else {
+            for (int layer = LAYERS - 1; layer >= 0; layer--) {
+                LayerResult r = eval_layer(layer, float2(p.x, p.y - by), U, vp.y * HW_SKY_SCALE, ts, fr, tsec, bgrowth, beacon_on, low_first);
+                fx += r.flash;
+                if (r.inside) {
+                    fx += r.light;
+                    covered = true;
+                    break;
+                }
+            }
         }
     } else {
         for (int layer = LAYERS - 1; layer >= 0; layer--) {
@@ -1903,19 +2567,24 @@ scene(float2 p, float2 vp, uint ts, float fr,
     if (!covered) {
         if (SHOW_THUNDER && rain_env > 0.0) fx += thunder(p, vp.x, vp.y, ts, fr, rain_env);
         fx += star_at(p, U, vp.y, ts, fr, sgrowth) * star_dim;
+        if (g_scene == 1 || g_scene == 3) {
+            // Far from the city lights: twice the stars, and some big ones.
+            fx += star_at(p + float2(137.0, 59.0), U, vp.y, ts, fr, sgrowth) * (0.7 * star_dim);
+            fx += big_stars(p, U, ts, fr, min(sgrowth, 1.0)) * star_dim;
+        }
         if (SHOW_SHOOTING_STAR) fx += shooting_star(p, U, vp.x, vp.y, ts, fr, sky_clear);
         fx += command_star(p, U, vp.x, vp.y, ts, fr, cmd_running, cmd_age);
         if (SHOW_PLANE) fx += airplane(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         fx += ufo(p, U, vp.x, vp.y, ts, fr) * sky_clear;
-        Event e_aurora = make_event(ts, fr, AURORA_SLOT, min(AURORA_CHANCE * AURORA_RATE, 1.0), 180.0, 60.0, 9090u);
-        if (SHOW_AURORA && e_aurora.active) fx += aurora(p, vp.y, U, e_aurora.lt, event_env(e_aurora, 15.0) * min(sky_clear, 1.0 - saturate(rain_env * 4.0)), e_aurora.h);
+        Event e_aurora = make_event(ts, fr, AURORA_SLOT, min(AURORA_CHANCE * AURORA_RATE * (g_scene == 3 ? 3.0 : 1.0), 1.0), 180.0, 60.0, 9090u);
+        if (SHOW_AURORA && g_scene != 4 && e_aurora.active) fx += aurora(p, vp.y, U, e_aurora.lt, event_env(e_aurora, 15.0) * min(sky_clear, 1.0 - saturate(rain_env * 4.0)), e_aurora.h);
         Event e_fire = make_event(ts, fr, FIREWORKS_SLOT, FIREWORKS_CHANCE, 40.0, 0.0, 4545u);
         if (SHOW_FIREWORKS && e_fire.active) fx += fireworks(p, U, vp.x, vp.y, e_fire.lt, e_fire.h) * sky_clear;
         if (SHOW_MOON && SEASON != 5) fx += moon(p, U, moon_c, moon_ph, moon_vis);
         if (SEASON == 2) fx += new_year_fireworks(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         if (SEASON == 3) fx += valentine(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         if (SEASON == 4) fx += tanabata(p, U, vp.x, vp.y, ts, fr, cyc_ph, min(sgrowth, 1.0)) * star_dim;
-        if (SEASON == 5) fx += harvest_moon(p, U, moon_c, moon_vis);
+        if (SEASON == 5) fx += harvest_moon(p, U, moon_c, moon_vis, ts, fr);
         if (SEASON == 7) fx += halloween(p, U, vp.x, vp.y, ts, fr) * act_gate;
         if (SEASON == 8) fx += (fireworks_festival(p, U, vp.x, vp.y, ts, fr) + meteor_shower(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
     }
@@ -1923,7 +2592,8 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // In front of everything, the skyline included. The sleigh flies over the roofs
     // and may cross right in front of the buildings.
     if (SEASON == 1) fx += santa(p, U, vp.x, vp.y, ts, fr) * sky_clear;
-    if (SEASON == 8 && FIREFLIES_IN_CITY) fx += fireflies(p, U, vp.y, ts, fr, min(sgrowth, 1.0));
+    if (SEASON == 8 && FIREFLIES_IN_CITY && g_scene == 0) fx += fireflies(p, U, vp.y, ts, fr, min(sgrowth, 1.0));
+    if (SEASON == 8 && (g_scene == 1 || g_scene == 3)) fx += fireflies_glow(p, U, vp.y, ts, fr, min(sgrowth, 1.0) * act_gate * (1.0 - saturate(rain_env * 4.0)));
     if (SEASON == 5) fx += susuki(p, U, vp.x, ts, fr, min(sgrowth, 1.0));
     if (SEASON == 6) fx += petals(p, U, vp.y, ts, fr, min(sgrowth, 1.0)) + sakura_branches(p, U, vp.x, vp.y, ts, fr, min(sgrowth, 1.0));
 
