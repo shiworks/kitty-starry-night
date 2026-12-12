@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-12 g   (the moon's farewell, damp air that leaves with it, and moonlight that gives way to text)
+// Revision: 2026-12-12 h   (twelve-minute rounds, with a dawn at the end of each)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -64,7 +64,7 @@ static const int SCENE_ORDER[5] = { 0, 2, 1, 3, 4 };
 
 // The scene being shown now. It is worked out once per pixel at the start of scene().
 static int g_scene = 0;
-// The light of the moon alone (disc, halo, farewell glow), kept apart so that it can be
+// The light of the moon and the dawn, kept apart so that it can be
 // shaded near text; see the end of fragment_main.
 static float3 g_moon_fx = float3(0.0);
 
@@ -143,17 +143,20 @@ static const float SHOOTING_STAR_PERIOD = 18.0;
 // up one by one. After a while everything fades out and starts over.
 // Length of one round in seconds, counted from when kitty started.
 // 0 = no build-up, the full scene is shown all the time.
-static const uint BUILDUP_PERIOD = 300u;
+static const uint BUILDUP_PERIOD = 720u;   // 12 minutes: an hour holds the five scenes exactly once
 // Fractions of a round: stars are complete at STARS_DONE, windows start at
 // WINDOWS_START and are complete at WINDOWS_DONE, the fade-out begins at FADE_START.
-static const float STARS_DONE = 0.14;
-static const float WINDOWS_START = 0.04;
-static const float WINDOWS_DONE = 0.26;
+// They are written in seconds of a normal 720-second round, so the build-up takes the same
+// time however long the round is: about 40 s for the stars, 1.5 minutes for the windows, and
+// the last minute is the dawn, in which the moon is gone and the windows go out.
+static const float STARS_DONE = 42.0 / 720.0;
+static const float WINDOWS_START = 12.0 / 720.0;
+static const float WINDOWS_DONE = 78.0 / 720.0;
 // While the windows light up, the low ones come first (0 = in any order, 1 = strictly from the
 // ground up) and each fades in over about 1/WINDOW_JOIN_SOFTNESS of the build-up.
 static const float WINDOW_LOW_FIRST = 0.65;
 static const float WINDOW_JOIN_SOFTNESS = 8.0;
-static const float FADE_START = 0.93;
+static const float FADE_START = 1.0 - 60.0 / 720.0;
 // Seconds of empty dark sky at the start of a round, before its opening
 // shooting star. Only used when BUILDUP_PERIOD is not 0.
 static const float OPENING_DELAY = 2.0;        // seconds of pure darkness at the start of every round
@@ -232,11 +235,13 @@ static const float HARVEST_MOON_RADIUS = 36.0;   // the Tsukimi moon: three time
 // MOON_Y_HIGH / MOON_Y_LOW are fractions of the window height.
 static const float MOON_Y_LOW = 0.04;
 static const float MOON_Y_HIGH = 0.66;
-static const float MOON_SET_START = 0.70;     // from here it dims a little as it nears the horizon
-static const float MOON_RISE_START = 0.02;    // fade-in, counted from the end of the opening
-static const float MOON_RISE_END = 0.18;
+static const float MOON_SET_START = 0.76;     // from here it dims a little as it nears the horizon
+static const float MOON_RISE_START = 0.01;    // fade-in, counted from the end of the opening
+static const float MOON_RISE_END = 0.07;
 // After the rain: the sky stays damp and glowing for this long (seconds).
 static const float RAIN_AFTER = 40.0;
+// How bright the dawn glow gets (0 to 1).
+static const float DAWN_BRIGHTNESS = 0.22;
 // How much the stars near the moon are washed out at full moon (0 to 1), and
 // how much rain dims the moon (0 to 1).
 static const float MOON_WASH = 0.85;
@@ -969,6 +974,25 @@ rain_glow(uint ts, float fr, Event e0) {
         }
     }
     return smoothstep(-10.0, 2.0, s) * (1.0 - smoothstep(4.0, RAIN_AFTER, s));
+}
+
+// The first light after the moon has set: a band along the horizon, warm at the bottom and
+// deep blue higher up, stronger on the left (the east, opposite to where the moon went down).
+// Each scene has its own colours. It is only a faint glow, so text stays readable.
+float3
+dawn_glow(float2 p, float W, float H, float k) {
+    float3 low, high;
+    if (g_scene == 1)      { low = float3(1.0, 0.70, 0.40); high = float3(0.30, 0.45, 0.70); }
+    else if (g_scene == 2) { low = float3(1.0, 0.60, 0.55); high = float3(0.20, 0.35, 0.65); }
+    else if (g_scene == 3) { low = float3(1.0, 0.75, 0.35); high = float3(0.25, 0.35, 0.65); }
+    else if (g_scene == 4) { low = float3(0.95, 0.50, 0.35); high = float3(0.25, 0.30, 0.60); }
+    else                   { low = float3(1.0, 0.55, 0.35); high = float3(0.25, 0.35, 0.70); }
+    float y = p.y / H;
+    float band = pow(1.0 - smoothstep(0.0, 0.60, y), 1.6);
+    float xs = (p.x / W - 0.18) / 0.55;
+    float side = 0.55 + 0.45 * exp(-xs * xs);
+    float3 col = lerp(low, high, smoothstep(0.02, 0.45, y));
+    return col * (DAWN_BRIGHTNESS * k * band * side);
 }
 
 // The moon seen through damp air or thin cloud: a soft, wide halo.
@@ -2799,9 +2823,10 @@ scene(float2 p, float2 vp, uint ts, float fr,
     float2 spook = SEASON == 7 ? halloween_spook(ts, fr) : float2(0.0);   // x: the eerie mist, y: the pumpkin face
     // Damp air after (and just before the end of) rain. It leaves with the windows at the end of the round.
     float glow = SHOW_RAIN ? rain_glow(ts, fr, e_rain) * min(bgrowth, 1.0) : 0.0;
-    // The moon's farewell: as it touches the skyline the sky brightens for a moment, then dims.
-    float farewell = smoothstep(0.84, 0.93, round_ph) * (1.0 - smoothstep(0.93, 0.97, round_ph));
-    float veil_fade = 1.0 - smoothstep(0.80, 0.93, round_ph);   // the halo shrinks with the moon
+    // The dawn: after the moon has set the sky slowly lightens near the horizon, then goes dark again.
+    float dawn_g = (round_ph - FADE_START) / (1.0 - FADE_START);   // 0 when the moon has set, 1 at the end of the round
+    float dawn = smoothstep(-0.25, 0.45, dawn_g) * (1.0 - smoothstep(0.55, 1.0, dawn_g));
+    float veil_fade = 1.0 - smoothstep(MOON_SET_START, FADE_START, round_ph);   // the halo shrinks with the moon
     float moon_base = min(sgrowth, 1.0) * moon_rise * (1.0 - 0.35 * moon_set);
     float moon_vis = moon_base * (1.0 - RAIN_MOON_DIM * saturate(rain_env));
     float star_dim = (SHOW_MOON || SEASON == 5)
@@ -2883,11 +2908,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
         Event e_fire = make_event(ts, fr, FIREWORKS_SLOT, FIREWORKS_CHANCE, 40.0, 0.0, 4545u);
         if (SHOW_FIREWORKS && e_fire.active) fx += fireworks(p, U, vp.x, vp.y, e_fire.lt, e_fire.h) * sky_clear;
         if (SHOW_MOON) g_moon_fx += moon_veil(p, U, moon_c, moon_R, moon_base * veil_fade * (0.30 * saturate(rain_env) + 0.85 * glow));
-        if (SHOW_MOON && farewell > 0.0) {
-            float2 dg = float2((p.x - moon_c.x) / (0.16 * vp.x), (p.y - 0.07 * vp.y) / (0.12 * vp.y));
-            float amp = farewell * (0.55 + 0.45 * moon_ph) * (1.0 - saturate(rain_env * 2.0));
-            g_moon_fx += float3(0.80, 0.86, 1.0) * (0.12 * amp * exp(-dot(dg, dg) * 1.6));
-        }
+        if (dawn > 0.0) g_moon_fx += dawn_glow(p, vp.x, vp.y, dawn * (1.0 - saturate(rain_env * 2.0)));
         if (SHOW_MOON && SEASON != 5) g_moon_fx += moon(p, U, moon_c, moon_ph, moon_vis, spook.y * smoothstep(0.3, 0.8, moon_vis), tt_moon);
         if (SEASON == 2) fx += new_year_fireworks(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         if (SEASON == 3) fx += (valentine(p, U, vp.x, vp.y, ts, fr) + heart_stars(p, U, vp.x, vp.y, ts, fr) + heart_meteors(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
