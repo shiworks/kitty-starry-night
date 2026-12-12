@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-10 e   (highway: now and then a truck in the near lane too)
+// Revision: 2026-12-12 b   (Halloween, the mountains and finishing touches on the seasons)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -45,7 +45,6 @@ static const int PALETTE = 0;
 //   0 = none
 //   1 = Christmas : a sleigh with two reindeer crosses the sky now and then
 //   2 = New Year  : fireworks go up all the time, a few at once
-//   3 = Valentine : something in the sky draws a glowing heart
 //   4 = Tanabata  : the Milky Way, and two stars that meet over a bridge of light
 //   5 = Tsukimi   : a big harvest moon with a rabbit on it, and pampas grass
 //   6 = Sakura    : cherry petals drift down
@@ -222,7 +221,8 @@ static const float FIREFLY_DENSITY = 0.35;     // share of cells that hold one
 static const float3 FIREFLY_COLOR = float3(0.75, 1.00, 0.30);
 
 static const float MOON_RADIUS = 12.0;      // in scene pixels
-static const float MOON_RADIUS_HALLOWEEN = 16.0;
+static const float MOON_RADIUS_HEART = 40.0;   // the heart-shaped moon of the 14th of February: wider than the saucer's heart
+static const float MOON_RADIUS_HALLOWEEN = 24.0;
 static const float HARVEST_MOON_RADIUS = 36.0;   // the Tsukimi moon: three times the ordinary one
 // The moon climbs from MOON_Y_LOW (behind the buildings) to MOON_Y_HIGH, as a
 // fraction of the window height, between these two points of the round (0 to 1).
@@ -245,7 +245,7 @@ static const uint THUNDER_SLOT = 6u;          // seconds; each slot may hold one
 static const uint SANTA_SLOT = 120u;        // Christmas: how often the sleigh may come (seconds)
 static const float SANTA_CHANCE = 0.7;      // chance per slot
 static const uint VALENTINE_SLOT = 180u;    // Valentine: how often a heart may be drawn
-static const float VALENTINE_CHANCE = 1.0;  // chance per slot
+static const float VALENTINE_CHANCE = 0.35; // chance per slot
 static const float HEART_SCALE = 2.6;       // size of the heart
 
 // Seasonal layers: how often they come, and a few sizes.
@@ -830,6 +830,15 @@ burst(float2 p, float U, float W, float H, float age, uint hb, float bigp) {
     bool big = rnd(hb, 5u) < bigp;
     float life = big ? 2.9 : 2.2;
     if (age < 0.0 || age > life) return float3(0.0);
+    if (g_scene == 3) {
+        // In the mountains the shells go off in a town far below: no sparks can be seen, only a
+        // soft flash of colour on the sky just above the ridges.
+        float3 colg = FIREWORK_COLORS[hb % 4u];
+        float cxg = W * (0.10 + 0.80 * rnd(hb, 0u));
+        float2 dg = float2((p.x - cxg) / (0.16 * W * (big ? 1.5 : 1.0)), (p.y - 0.30 * H) / (0.24 * H * (big ? 1.4 : 1.0)));
+        float flash = smoothstep(0.0, 0.1, age) * exp(-age * (big ? 1.4 : 2.6));
+        return colg * (exp(-dot(dg, dg) * 1.5) * flash * (big ? 0.16 : 0.10));
+    }
     float cy = big ? fly_y(lerp(FIREWORK_BIG_Y_MIN, FIREWORK_BIG_Y_MAX, rnd(hb, 1u)))
                    : fly_y(lerp(FIREWORK_Y_MIN, FIREWORK_Y_MAX, rnd(hb, 1u)));
     float2 c = float2(W * (0.10 + 0.80 * rnd(hb, 0u)), H * cy);
@@ -913,12 +922,14 @@ moon_centre(float W, float H, float ph, uint round_n, float rise, float set) {
 
 float
 moon_radius() {
+    if (SEASON == 3) return MOON_RADIUS_HEART;
     return SEASON == 7 ? MOON_RADIUS_HALLOWEEN : MOON_RADIUS;
 }
 
 float3
 moon_colour() {
     if (SEASON == 7) return float3(1.00, 0.62, 0.30);   // an orange Halloween moon
+    if (SEASON == 3) return float3(0.82, 0.87, 0.97);   // a silver heart
     if (SEASON == 1) return float3(0.85, 0.93, 1.00);   // a cold white Christmas moon
     return MOON_COLOR;
 }
@@ -931,18 +942,101 @@ moon_wash(float2 p, float U, float2 c, float R, float strength) {
     return strength * (1.0 - smoothstep(R * 1.2, R * 4.5, dist));
 }
 
+// The carved face of the Halloween pumpkin moon. u is the position on the moon, in units of its
+// radius, up is positive. 1 where the face is cut out (dark), 0 elsewhere. The mouth chatters.
+float
+pumpkin_cut(float2 u, float tt) {
+    float cut = 0.0;
+    // Two triangular eyes.
+    float ex = abs(u.x) - 0.36;
+    if (u.y > 0.12 && u.y < 0.56 && abs(ex) < 0.20 * (1.0 - (u.y - 0.12) / 0.44)) cut = 1.0;
+    // A jagged mouth that opens and shuts.
+    float mo = 0.05 + 0.20 * abs(sin(tt * 8.37758));
+    float zig = abs(frac(u.x * 3.2) * 2.0 - 1.0);
+    float ytop = -0.22 + 0.07 * zig;
+    float ybot = -0.38 - mo + 0.12 * (1.0 - zig);
+    if (abs(u.x) < 0.66 && u.y < ytop && u.y > ybot) cut = 1.0;
+    return cut;
+}
+
+// The moon of the 14th of February: a silver heart that turns slowly about its vertical axis,
+// like a coin spinning on its edge. g is the offset from its centre in scene pixels.
+// How far inside the heart a point is: 0 on the edge, rising to about 1 in the middle, like the
+// height of a plump cushion. u is the position in units of the heart's size.
+float
+heart_depth(float2 u) {
+    float a = u.x * u.x + u.y * u.y - 1.0;
+    float f = a * a * a - u.x * u.x * u.y * u.y * u.y;
+    return pow(saturate(-f), 0.33);
+}
+
+// Is this point inside the plump heart? The heart has thickness: its surface rises from the edge to
+// the middle on both sides, so it is a solid cushion, not a flat cut-out. x, y: the position
+// across the heart, z: through it, all in units of its size.
+float
+heart_inside(float3 q, float thick) {
+    float h = heart_depth(q.xy);
+    return h > 0.0 ? thick * h - abs(q.z) : -1.0;
+}
+
 float3
-moon(float2 p, float U, float2 c, float round_n_phase, float vis) {
+heart_moon(float2 g, float R, float tt) {
+    float th = tt * 0.785398;                     // one turn in 8 s
+    float cs = cos(th);
+    float sn = sin(th);
+    float2 uv = g / (R * 0.95);
+    uv.y += 0.15;
+    const float THICK = 0.55;
+    // Look through the turned heart, from the front, to the first point that is inside it.
+    float zs = 1.6;
+    float zprev = 1.6;
+    bool found = false;
+    for (int i = 0; i < 40; i++) {
+        zs = 1.6 - 3.2 * float(i) / 39.0;
+        float3 q = float3(uv.x * cs - zs * sn, uv.y, uv.x * sn + zs * cs);
+        if (heart_inside(q, THICK) > 0.0) { found = true; break; }
+        zprev = zs;
+    }
+    if (!found) return moon_colour() * (0.10 * (1.0 - smoothstep(R, R * 2.4, length(g))));
+    // Find the surface between the last step outside and the first inside.
+    float zlo = zs;       // inside
+    float zhi = zprev;    // outside
+    for (int k = 0; k < 5; k++) {
+        float zm = 0.5 * (zlo + zhi);
+        float3 q = float3(uv.x * cs - zm * sn, uv.y, uv.x * sn + zm * cs);
+        if (heart_inside(q, THICK) > 0.0) zlo = zm; else zhi = zm;
+    }
+    float3 hp = float3(uv.x * cs - zlo * sn, uv.y, uv.x * sn + zlo * cs);
+    // The normal is the way the thickness falls away, turned back to the screen.
+    const float E = 0.02;
+    float h0 = heart_depth(hp.xy);
+    float hx = heart_depth(hp.xy + float2(E, 0.0)) - heart_depth(hp.xy - float2(E, 0.0));
+    float hy = heart_depth(hp.xy + float2(0.0, E)) - heart_depth(hp.xy - float2(0.0, E));
+    float3 nh = normalize(float3(-THICK * hx / (2.0 * E), -THICK * hy / (2.0 * E), hp.z >= 0.0 ? 1.0 : -1.0));
+    float3 n = float3(nh.x * cs + nh.z * sn, nh.y, -nh.x * sn + nh.z * cs);
+    float3 L = normalize(float3(-0.45, 0.60, 0.70));
+    float diff = saturate(dot(n, L));
+    float spec = pow(saturate(dot(n, normalize(L + float3(0.0, 0.0, 1.0)))), 24.0);
+    float sky = 0.5 + 0.5 * n.y;                  // silver picks up the sky above it
+    float lit = 0.25 + 0.55 * diff + 0.20 * sky;
+    return moon_colour() * lit + float3(1.0) * (0.8 * spec);
+}
+
+float3
+moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, float tt) {
     float R = moon_radius();
     float2 g = floor(p / U) - floor(c / U);   // scene pixels from the centre
+    if (face > 0.3) g.x += frac(tt * 9.0) < 0.5 ? 1.0 : -1.0;   // the pumpkin shakes with laughter
     float dist = length(g);
     if (dist > R * 2.4) return float3(0.0);
+    if (SEASON == 3) return heart_moon(g, R, tt) * vis;
     float phase = round_n_phase;
     float lit = 0.0;
     if (dist < R) {
         // The dark part is a second disk of the same size, slid to the right.
         float off = phase * 2.0 * R;
         lit = length(g - float2(off, 0.0)) < R ? 0.07 : 1.0;   // a faint earthshine
+        if (face > 0.0) lit *= 1.0 - 0.93 * face * pumpkin_cut(g / R, tt);
     } else {
         lit = 0.10 * (1.0 - smoothstep(R, R * 2.4, dist));      // a soft glow around it
     }
@@ -1115,6 +1209,67 @@ cross_star(float2 g) {
     if ((a.x == 0.0 || a.y == 0.0) && m <= 5.0) return 1.1 / m;
     return 0.0;
 }
+
+// Valentine, the heart of stars: stars light up one by one along the outline of a heart, then
+// faint lines join them, and it fades away.
+float3
+heart_stars(float2 p, float U, float W, float H, uint ts, float fr) {
+    Event e = make_event(ts, fr, 300u, 0.8, 30.0, 0.0, 1502u);
+    if (!e.active) return float3(0.0);
+    float lt = e.lt;
+    float2 ctr = floor(float2(W * (0.25 + 0.50 * rnd(e.h, 3u)), H * 0.62) / U);
+    float2 g = floor(p / U) - ctr;
+    const float S = 0.9;
+    float3 acc = float3(0.0);
+    if (abs(g.x) < 18.0 * HEART_SCALE * S + 6.0 && g.y > -18.0 * HEART_SCALE * S - 6.0 && g.y < 13.0 * HEART_SCALE * S + 6.0) {
+        for (int i = 0; i < 18; i++) {
+            float ti = 2.0 + float(i) * 0.75;
+            float b = smoothstep(0.0, 0.6, lt - ti);
+            if (b <= 0.0) continue;
+            float2 q = floor(heart_point(float(i) / 18.0) * S);
+            acc += float3(1.0, 0.85, 0.92) * (cross_star(g - q) * 0.55 * b * (0.85 + 0.15 * sin(lt * 3.0 + float(i))));
+        }
+        float line_env = smoothstep(17.0, 20.0, lt);
+        if (line_env > 0.0) {
+            for (int s = 0; s <= 220; s++) {
+                float2 q = floor(heart_point(float(s) / 220.0) * S);
+                if (all(g == q)) acc += float3(1.0, 0.45, 0.65) * (0.25 * line_env);
+            }
+        }
+    }
+    return acc * (1.0 - smoothstep(26.0, 30.0, lt));
+}
+
+// Valentine, two shooting stars: they start together at the bottom tip of a heart, each draws one
+// side of it, and meet at the top. The heart they draw glows for a while.
+float3
+heart_meteors(float2 p, float U, float W, float H, uint ts, float fr) {
+    Event e = make_event(ts, fr, 240u, 0.9, 16.0, 0.0, 1603u);
+    if (!e.active) return float3(0.0);
+    float lt = e.lt;
+    float2 ctr = floor(float2(W * (0.25 + 0.50 * rnd(e.h, 3u)), H * 0.60) / U);
+    float2 g = floor(p / U) - ctr;
+    const float S = 1.0;
+    const float T0 = 1.0;
+    const float T1 = 9.0;
+    float prog = saturate((lt - T0) / (T1 - T0));
+    float3 acc = float3(0.0);
+    if (prog > 0.0 && abs(g.x) < 18.0 * HEART_SCALE * S + 6.0 && g.y > -18.0 * HEART_SCALE * S - 6.0 && g.y < 13.0 * HEART_SCALE * S + 6.0) {
+        float head = prog * 110.0;
+        for (int s = 0; s <= 110; s++) {
+            if (float(s) > head) break;
+            float f = 0.5 * float(s) / 110.0;
+            float age = (head - float(s)) / 110.0 * (T1 - T0);
+            float b = 0.35 + 0.65 * exp(-age * 1.5);
+            float3 col = lerp(float3(1.0, 0.45, 0.65), float3(1.0, 0.95, 0.95), exp(-age * 4.0));
+            float2 qa = floor(heart_point(f) * S);
+            float2 qb = floor(heart_point(1.0 - f) * S);
+            if (all(g == qa) || all(g == qb)) acc = max(acc, col * b);
+        }
+    }
+    return acc * (1.0 - smoothstep(11.0, 16.0, lt));
+}
+
 
 // Tanabata: the Milky Way runs diagonally across the sky and shimmers, its stars
 // twinkling at their own pace. Orihime (pink) and Hikoboshi (cyan) sit on either
@@ -1345,12 +1500,63 @@ static const uint VAMP_EYES[11] = {
 static const uint BAT_UP[3] = { 0x82000000u, 0xd6000000u, 0x7c000000u };
 static const uint BAT_DOWN[3] = { 0x38000000u, 0xfe000000u, 0x82000000u };
 
+// While a witch or a vampire is about, the sky turns eerie and the moon shows its face.
+// x = the mist, which comes a few seconds before them and stays a few seconds after;
+// y = the pumpkin face, only while one of them is in the sky.
+float2
+halloween_spook(uint ts, float fr) {
+    float mist = 0.0, face = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        uint t2 = j < 0 ? (ts >= 8u ? ts - 8u : 0u) : (j > 0 ? ts + 8u : ts);
+        Event w = make_event(t2, fr, 120u, 0.6, 22.0, 8.0, 3101u);
+        Event v = make_event(t2, fr, 180u, 0.5, 18.0, 6.0, 3202u);
+        float mw = w.active ? event_env(w, 5.0) : 0.0;
+        float mv = v.active ? event_env(v, 5.0) : 0.0;
+        mist = max(mist, max(mw, mv));
+        if (j == 0) face = max(w.active ? event_env(w, 1.5) : 0.0, v.active ? event_env(v, 1.5) : 0.0);
+    }
+    return float2(mist, face);
+}
+
 // Halloween: bats in a flock, now and then a witch on her broom and a vampire
-// drifting across the sky.
+// drifting across the sky. While they are about, a violet and green mist drifts low in the sky
+// and bats circle round the moon (which laughs: see moon()).
 float3
-halloween(float2 p, float U, float W, float H, uint ts, float fr) {
+halloween(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c, float moon_R, float mist, float face) {
     float3 acc = float3(0.0);
     float2 cell = floor(p / U);
+    float tt = float(ts % 3600u) + fr;
+
+    if (mist > 0.0 && p.y < 0.62 * H) {
+        float px = cell.x * U;
+        float y = (cell.y * U) / H;
+        float band = smoothstep(0.05, 0.22, y) * (1.0 - smoothstep(0.30, 0.62, y));
+        float n1 = vnoise(px / (90.0 * U) + tt * 0.045 + y * 1.3, 8101u);
+        float n2 = vnoise(px / (170.0 * U) - tt * 0.03, 8102u);
+        float dens = smoothstep(0.30, 0.85, n1 * (0.6 + 0.8 * n2));
+        float hue = vnoise(px / (260.0 * U) + tt * 0.02, 8103u);
+        float3 mc = lerp(float3(0.45, 0.20, 0.75), float3(0.25, 0.75, 0.40), smoothstep(0.35, 0.75, hue));
+        acc += mc * (0.09 * band * dens * mist);
+    }
+
+    // Bats circling the laughing moon.
+    if (face > 0.0) {
+        float2 cc = floor(moon_c / U);
+        if (length(cell - cc) < moon_R * 2.6) {
+            for (int i = 0; i < 6; i++) {
+                float period = i % 3 == 0 ? 8.0 : (i % 3 == 1 ? 6.0 : 5.0);
+                float ang = 6.2831853 * frac(tt / period) + float(i) * 1.0472;
+                float rad = moon_R * (1.55 + 0.10 * float(i % 3)) + sin(tt * 2.0 + float(i)) * 1.5;
+                float2 bp = floor(cc + float2(cos(ang) * rad, sin(ang) * rad * 0.85));
+                float2 gb = cell - bp;
+                int lx = int(gb.x) + 3;
+                int row = 1 - int(gb.y);
+                if (row < 0 || row > 2) continue;
+                bool up = ((int(tt * 6.0) + i) & 1) == 0;
+                if (spr(up ? BAT_UP[row] : BAT_DOWN[row], lx)) acc = float3(0.65, 0.40, 0.95) * (0.85 * face);
+            }
+        }
+    }
 
     // The witch.
     Event w = make_event(ts, fr, 120u, 0.6, 22.0, 8.0, 3101u);
@@ -1657,7 +1863,7 @@ sky_show(float2 p, float U, float W, float H, uint ts, float fr) {
     Event e = make_event(ts, fr, FIREWORKS_SLOT, FIREWORKS_CHANCE, 40.0, 0.0, 4545u);
     if (SHOW_FIREWORKS && e.active) acc += fireworks(p, U, W, H, e.lt, e.h);
     if (SEASON == 2) acc += new_year_fireworks(p, U, W, H, ts, fr);
-    if (SEASON == 3) acc += valentine(p, U, W, H, ts, fr);
+    if (SEASON == 3) acc += valentine(p, U, W, H, ts, fr) + heart_stars(p, U, W, H, ts, fr) + heart_meteors(p, U, W, H, ts, fr);
     if (SEASON == 8) acc += fireworks_festival(p, U, W, H, ts, fr);
     return acc;
 }
@@ -1832,9 +2038,10 @@ static const float HW_SKY_SCALE = 0.55;      // the skyline is lower than the ci
 static const float HW_STAR_DIM = 0.45;       // light pollution takes most of the stars
 static const float HW_LAMP_SPACING = 64.0;
 static const float HW_LAMP_ROWS = 38.0;      // height of the lamp heads
-static const float HW_ROW_FAR = 22.0;        // lane rows: top (slow trucks, left), middle (fast cars, left), bottom (cars, right)
-static const float HW_ROW_TRUCK = 16.0;
-static const float HW_ROW_NEAR = 10.0;
+static const float HW_ROW_FAR = 23.0;        // four lanes, from the top: slow vehicles going left,
+static const float HW_ROW_TRUCK = 19.0;      // fast cars going left,
+static const float HW_ROW_FASTR = 15.0;      // fast cars going right (and the police car),
+static const float HW_ROW_NEAR = 10.0;       // slow vehicles going right
 static const float HW_SLOT = 120.0;           // a vehicle slot, in columns
 static const float HW_GLOW_ROOM = 40.0;      // room kept free in front of a vehicle for its glow
 static const float HW_TRAIL_MAX = 24.0;      // the longest light trail
@@ -1842,6 +2049,9 @@ static const float HW_SPEED_NEAR = 24.0;     // columns per second
 static const float HW_SPEED_FAR = 24.0;
 static const float HW_SPEED_TRUCK = 9.0;
 static const float HW_POLICE_SPEED = 42.0;
+static const float HW_TRUCK_LEN = 30.0;      // a long truck, in columns (a car is 12)
+static const float HW_BUS_LEN = 36.0;        // a coach
+static const float HW_BUS_CHANCE = 0.03;     // per slot, so roughly one coach every ten minutes
 
 float
 hw_base(float U) {
@@ -1861,6 +2071,9 @@ float3
 hw_stream(float2 g, float row, float speed, float dir, float phase, float lo, float len, int kind, float cap,
           float t, float rain, float lit) {
     float reach = 6.0 + 3.0 * rain;                    // the reflection on the road stays short
+    // Only the nearest lane keeps a long reflection. The lanes behind it get a short one, so that a
+    // far car's reflection does not run down through the lane in front of it.
+    float rr = row < 12.0 ? reach : 2.0 + 1.0 * rain;
     float dy0 = g.y - row;
     if (dy0 > 14.0 || dy0 < -reach - 8.0) return float3(0.0);   // far enough for the glow to have faded
     float xw = g.x - dir * speed * t;
@@ -1872,7 +2085,7 @@ hw_stream(float2 g, float row, float speed, float dir, float phase, float lo, fl
     if (rnd(hs, 1u) > dens) return float3(0.0);
 
     // Seen from the side, a vehicle shows one headlamp at the front and one tail lamp at the back.
-    float jit = floor(rnd(hs, 6u) * 5.0) - 2.0;        // its own place in the lane
+    float jit = floor(rnd(hs, 6u) * 3.0) - 1.0;        // its own place in the lane
     float dy = dy0 - jit;
     float sz = 0.85 + 0.5 * rnd(hs, 7u);               // light size
     float tl = 6.0 + 8.0 * rnd(hs, 8u);                // tail light streak
@@ -1902,28 +2115,52 @@ hw_stream(float2 g, float row, float speed, float dir, float phase, float lo, fl
     float glow_t = exp(-dt / (2.4 * sz)) * 0.45 + exp(-dt / (6.0 * sz)) * 0.08;
     float k_h = 1.0, k_t = 1.0;
     if (kind == 1) { k_h = 0.8; k_t = 0.8; }
+    if (kind == 2) { k_h = 1.1; k_t = 1.1; }
     acc += head_c * (warm * k_h * (core_h + glow_h));
     acc += tail_c * (warm * k_t * (core_t + glow_t));
 
     float behind = fwd ? (rear_x - lx) : (lx - rear_x);
-    float tlen = (kind == 1 ? 0.6 : 1.0) * tl;
+    float tlen = (kind >= 1 ? 0.6 : 1.0) * tl;
     if (behind > 0.0 && behind < tlen) {
         float line_a = 1.0 - smoothstep(0.3, 1.1, abs(dy));
         acc += tail_c * (0.30 * warm * line_a * pow(1.0 - behind / tlen, 1.6));
     }
 
+    float df = fwd ? (len - lx) : lx;                  // distance back from the front
+    float nr = row < 12.0 ? 1.0 : 0.0;                 // the nearest lane: big vehicles are drawn larger and brighter there
     if (kind == 1) {
-        // A truck: amber marker lights along the top and the side.
+        // A long truck: amber marker lights along the top edge (a little lower over the cab),
+        // and two dim lamps at the rear.
         if (lx >= 0.0 && lx <= len) {
-            float m = step(frac(lx / 3.0), 0.34);
-            if (abs(dy - 3.0) < 0.7) acc += float3(1.0, 0.55, 0.08) * (0.7 * m);
-            if (abs(dy) < 0.7 && lx > 2.0 && lx < len - 2.0) acc += float3(1.0, 0.55, 0.08) * (0.4 * m);
+            float m = step(frac(lx / 3.0), lerp(0.34, 0.5, nr));
+            float top = (df < 7.0 ? 2.0 : 3.0) + nr;
+            if (abs(dy - top) < 0.7) acc += float3(1.0, 0.55, 0.08) * (lerp(0.6, 0.95, nr) * m);
+            // A faint line of side lights (two in the nearest lane), so the top row and the headlamp
+            // read as one body.
+            if ((abs(dy - 1.0) < 0.5 || (nr > 0.5 && abs(dy - 2.0) < 0.5)) && lx > 2.0 && lx < len - 2.0)
+                acc += float3(1.0, 0.55, 0.08) * (lerp(0.16, 0.26, nr) * step(frac(lx / 2.0), 0.6));
+            float dr = fwd ? lx : (len - lx);
+            if (dr < 1.5 && (abs(dy - 1.0) < 0.6 || abs(dy - 3.0) < 0.6)) acc += tail_c * 0.35;
         }
+    }
+    if (kind == 2) {
+        // A coach: one row of lit windows, a warm yellow-green so that they are not taken for the
+        // windows of the buildings. Bigger in the nearest lane. A few of them dark.
+        float wp = lerp(4.0, 5.0, nr);
+        if (lx > 3.0 && lx < len - 3.0 && df > 3.0 && dy > 1.5 && dy < lerp(3.5, 4.5, nr)) {
+            float wi = floor(lx / wp);
+            float w = step(frac(lx / wp), 0.68);
+            float on = step(0.15, rnd(hs, 40u + uint(wi)));
+            acc += float3(0.92, 0.95, 0.45) * (lerp(0.5, 0.75, nr) * w * on * (1.0 - 0.3 * rain));
+        }
+        // A faint line of lights along its lower edge ties the windows to the lamps.
+        if (abs(dy - 1.0) < 0.5 && lx > 2.0 && lx < len - 2.0)
+            acc += float3(0.9, 0.85, 0.5) * (0.14 * step(frac(lx / 2.0), 0.6));
     }
 
     // The reflections of both lamps on the road below, a vertical smear.
     if (dy < -1.0) {
-        float k = (-dy - 1.0) / reach;
+        float k = clamp((-dy - 1.0) / rr, 0.0, 1.0);
         float at_h = step(abs(lx - front_x), 0.9 * sz);
         float at_t = step(abs(lx - rear_x), 0.9 * sz);
         acc += (head_c * at_h + tail_c * at_t * 0.8) * ((0.28 + 0.10 * rain) * (1.0 - k) * (1.0 - k));
@@ -1952,26 +2189,31 @@ highway(float2 p, float U, float W, float H, uint ts, float fr, float bg, float 
         if (g.y == 4.0) acc += float3(0.20, 0.15, 0.10) * (0.18 * lit);
     }
 
-    // Three lanes. From the top: slow trucks going left, fast cars going left, and cars going right.
+    // Four lanes. From the top: slow trucks and coaches going left, fast cars going left, fast cars going right,
+    // and slow cars and now and then a truck going right.
     // Traffic and the police car. This reaches above the road's edge so that the glow of the
     // vehicles is not cut off in a straight line there.
     if (g.y < base + 18.0) {
         acc += hw_stream(g, HW_ROW_TRUCK, HW_SPEED_FAR, -1.0, 1.7, 0.10, 12.0, 0, 1.0, t, rain, lit);
         acc += hw_stream(g, HW_ROW_TRUCK, HW_SPEED_FAR * 1.4, -1.0, 2.9, 0.00, 12.0, 0, 1.0, t, rain, lit);
-        acc += hw_stream(g, HW_ROW_FAR, HW_SPEED_TRUCK, -1.0, 4.1, 0.05, 14.0, 1, 1.0, t, rain, lit) * 0.9;
-        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_NEAR, 1.0, 0.4, 0.12, 12.0, 0, 1.0, t, rain, lit);
-        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_NEAR * 1.6, 1.0, 5.2, 0.00, 12.0, 0, 1.0, t, rain, lit);
-        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_NEAR * 1.25, 1.0, 3.7, 0.00, 12.0, 0, 1.0, t, rain, lit);
-        // Now and then a truck in the near lane too, slower than the cars.
-        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_TRUCK * 1.4, 1.0, 6.1, 0.00, 14.0, 1, 0.45, t, rain, lit) * 0.9;
+        acc += hw_stream(g, HW_ROW_FAR, HW_SPEED_TRUCK, -1.0, 4.1, 0.05, HW_TRUCK_LEN, 1, 0.35, t, rain, lit) * 0.9;
+        // A coach, not often: slow and long, with its row of lit windows.
+        acc += hw_stream(g, HW_ROW_FAR, HW_SPEED_TRUCK * 1.35, -1.0, 8.3, 0.5, HW_BUS_LEN, 2, HW_BUS_CHANCE, t, rain, lit);
+        acc += hw_stream(g, HW_ROW_FASTR, HW_SPEED_NEAR * 1.8, 1.0, 5.2, 0.05, 12.0, 0, 1.0, t, rain, lit);
+        acc += hw_stream(g, HW_ROW_FASTR, HW_SPEED_NEAR * 1.4, 1.0, 3.7, 0.00, 12.0, 0, 1.0, t, rain, lit);
+        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_NEAR * 0.5, 1.0, 0.4, 0.12, 12.0, 0, 1.0, t, rain, lit);
+        // Now and then a truck in the slow lane going right.
+        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_TRUCK * 1.4, 1.0, 6.1, 0.00, HW_TRUCK_LEN * 1.2, 1, 0.2, t, rain, lit) * 0.9;
+        // And a coach, bigger, in the same lane.
+        acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_TRUCK * 1.2, 1.0, 9.7, 0.5, HW_BUS_LEN * 1.1, 2, HW_BUS_CHANCE, t, rain, lit);
 
-        // The police car: very rarely, fast in the near lane, with its flashers.
+        // The police car: very rarely, fast in the right-hand fast lane, with its flashers.
         Event e_pol = make_event(ts, fr, 300u, 0.10, 14.0, 0.0, 6161u);
         if (e_pol.active) {
             float ev = event_env(e_pol, 1.0);
             float cx = e_pol.lt * HW_POLICE_SPEED - 20.0;
             float dxp = g.x - cx;
-            float dyp = g.y - (HW_ROW_NEAR + 2.0);
+            float dyp = g.y - (HW_ROW_FASTR + 2.0);
             bool phase_a = frac(e_pol.lt * 4.0) < 0.5;
             float3 ca = phase_a ? float3(1.0, 0.08, 0.05) : float3(0.1, 0.25, 1.0);
             float3 cb = phase_a ? float3(0.1, 0.25, 1.0) : float3(1.0, 0.08, 0.05);
@@ -1980,7 +2222,7 @@ highway(float2 p, float U, float W, float H, uint ts, float fr, float bg, float 
             acc += ca * ((1.0 - smoothstep(0.6, 6.0, da)) * 1.2) * ev;
             acc += cb * ((1.0 - smoothstep(0.6, 6.0, db)) * 0.8) * ev;
             // Its headlights.
-            float dh = length(float2(dxp - 8.0, g.y - HW_ROW_NEAR));
+            float dh = length(float2(dxp - 8.0, g.y - HW_ROW_FASTR));
             acc += float3(1.0, 0.92, 0.7) * ((1.0 - smoothstep(0.5, 2.5, dh)) * ev);
         }
     }
@@ -2499,8 +2741,10 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // much the rain dims it.
     float2 moon_c = moon_centre(vp.x, vp.y, round_ph, round_n, moon_rise, moon_set);
     if (SEASON == 5) moon_c.y *= 0.88;
-    float moon_ph = SEASON == 5 ? 1.0 : moon_phase(round_n);
+    float moon_ph = (SEASON == 5 || SEASON == 7 || SEASON == 3) ? 1.0 : moon_phase(round_n);
     float moon_R = SEASON == 5 ? HARVEST_MOON_RADIUS : moon_radius();
+    float tt_moon = float(ts % 3600u) + fr;
+    float2 spook = SEASON == 7 ? halloween_spook(ts, fr) : float2(0.0);   // x: the eerie mist, y: the pumpkin face
     float moon_vis = min(sgrowth, 1.0) * smoothstep(0.0, 0.1, moon_rise) * (1.0 - RAIN_MOON_DIM * saturate(rain_env));
     float star_dim = (SHOW_MOON || SEASON == 5)
         ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis) : 1.0;
@@ -2580,12 +2824,12 @@ scene(float2 p, float2 vp, uint ts, float fr,
         if (SHOW_AURORA && g_scene != 4 && e_aurora.active) fx += aurora(p, vp.y, U, e_aurora.lt, event_env(e_aurora, 15.0) * min(sky_clear, 1.0 - saturate(rain_env * 4.0)), e_aurora.h);
         Event e_fire = make_event(ts, fr, FIREWORKS_SLOT, FIREWORKS_CHANCE, 40.0, 0.0, 4545u);
         if (SHOW_FIREWORKS && e_fire.active) fx += fireworks(p, U, vp.x, vp.y, e_fire.lt, e_fire.h) * sky_clear;
-        if (SHOW_MOON && SEASON != 5) fx += moon(p, U, moon_c, moon_ph, moon_vis);
+        if (SHOW_MOON && SEASON != 5) fx += moon(p, U, moon_c, moon_ph, moon_vis, spook.y * smoothstep(0.3, 0.8, moon_vis), tt_moon);
         if (SEASON == 2) fx += new_year_fireworks(p, U, vp.x, vp.y, ts, fr) * sky_clear;
-        if (SEASON == 3) fx += valentine(p, U, vp.x, vp.y, ts, fr) * sky_clear;
+        if (SEASON == 3) fx += (valentine(p, U, vp.x, vp.y, ts, fr) + heart_stars(p, U, vp.x, vp.y, ts, fr) + heart_meteors(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
         if (SEASON == 4) fx += tanabata(p, U, vp.x, vp.y, ts, fr, cyc_ph, min(sgrowth, 1.0)) * star_dim;
         if (SEASON == 5) fx += harvest_moon(p, U, moon_c, moon_vis, ts, fr);
-        if (SEASON == 7) fx += halloween(p, U, vp.x, vp.y, ts, fr) * act_gate;
+        if (SEASON == 7) fx += halloween(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, spook.x * (1.0 - saturate(rain_env * 3.0)), spook.y * smoothstep(0.3, 0.8, moon_vis)) * act_gate;
         if (SEASON == 8) fx += (fireworks_festival(p, U, vp.x, vp.y, ts, fr) + meteor_shower(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
     }
 

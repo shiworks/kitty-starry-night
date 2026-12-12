@@ -33,7 +33,7 @@ def season_for(day):
         return 1   # Christmas
     if md >= (12, 26) or md <= (1, 7):
         return 2   # New Year
-    if (2, 1) <= md <= (2, 14):
+    if md == (2, 14):
         return 3   # Valentine
     if (3, 20) <= md <= (4, 15):
         return 6   # Sakura

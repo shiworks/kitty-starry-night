@@ -90,14 +90,14 @@ takes them in turn, a new one every round (the order is `SCENE_ORDER`). To stay 
 |---|---|---|
 | 0 | City | A skyline that lights up window by window, with a red light blinking on one roof |
 | 1 | Countryside | Low hills under a sky full of stars, big ones among them. Farmhouse windows, a street lamp, a car far away on a country road, and every ten minutes or so a small train with lit windows and blinking crossing lights. Paddies and a stream hold the moon and the stars |
-| 2 | Sea | Water that mirrors the stars, the moon's path, fireworks and hearts. Lights on a far shore, a lighthouse with a turning beam, passing ships, and now and then a blue whale far out (very rarely it leaps) |
+| 2 | Sea | Water that mirrors the stars, the moon's path, fireworks. Lights on a far shore, a lighthouse with a turning beam, passing ships, and now and then a blue whale far out (very rarely it leaps) |
 | 3 | Mountains | Jagged ridges rimmed by the moon, and the aurora more often. A camp on a meadow: tents lit from inside, a fire with rising sparks that flares when a log goes on, and one to five people sitting round it. In rain everybody is in the tent |
 | 4 | Highway | A low skyline far away and an elevated road: headlights and tail lamps, trucks with amber markers, street lamps, now and then a police car. Traffic comes and goes in waves. In rain the lights blur |
 
 ### Seasons
 
 The season adds one more layer on top of the night sky. It is chosen by date by `gen-season.py`:
-Christmas Dec 1–25, New Year Dec 26–Jan 7, Valentine Feb 1–14, Tanabata Jul 1–7, Summer Jul 8–Aug 31,
+Christmas Dec 1–25, New Year Dec 26–Jan 7, Tanabata Jul 1–7, Summer Jul 8–Aug 31,
 Tsukimi Sep 10–Oct 10, Halloween Oct 20–31, Sakura Mar 20–Apr 15. To stay on one season, set `FIXED_SEASON`
 at the top of `gen-season.py`.
 
@@ -106,11 +106,10 @@ at the top of `gen-season.py`.
 | 0 | none | |
 | 1 | Christmas | A sleigh with two reindeer (the front one has a red nose) crosses the sky |
 | 2 | New Year | Fireworks go up all the time, a few at once |
-| 3 | Valentine | Something comes in from the sky and draws a glowing heart |
 | 4 | Tanabata | The Milky Way, shimmering and twinkling. Orihime (pink) and Hikoboshi (cyan) drift toward each other over a round, a bridge of light is laid between them, and just before the round ends they meet |
 | 5 | Tsukimi | A huge harvest moon with the rabbit leaping across it, and swaying pampas grass at the edges |
 | 6 | Sakura | Tiny pink flowers drift down, and blossoming branches reach into the top corners |
-| 7 | Halloween | Bats, a witch on her broom, and a vampire |
+| 7 | Halloween | A big orange full moon, bats, a witch on her broom, and a vampire. While they are about, a violet and green mist drifts low in the sky, the moon carves itself a laughing jack-o'-lantern face, and bats circle round it |
 | 8 | Summer | A fireworks festival with a finale and big shells, a meteor shower whose meteors are marked with small plus signs and crosses, and slowly blinking fireflies in the countryside and the mountains |
 
 ### The sky
