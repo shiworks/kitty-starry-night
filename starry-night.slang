@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-12 b   (Halloween, the mountains and finishing touches on the seasons)
+// Revision: 2026-12-12 g   (the moon's farewell, damp air that leaves with it, and moonlight that gives way to text)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -64,6 +64,9 @@ static const int SCENE_ORDER[5] = { 0, 2, 1, 3, 4 };
 
 // The scene being shown now. It is worked out once per pixel at the start of scene().
 static int g_scene = 0;
+// The light of the moon alone (disc, halo, farewell glow), kept apart so that it can be
+// shaded near text; see the end of fragment_main.
+static float3 g_moon_fx = float3(0.0);
 
 // Things in the sky, true = show, false = hide.
 static const bool SHOW_MOON = true;           // drifts across the sky, a new phase every round
@@ -224,12 +227,16 @@ static const float MOON_RADIUS = 12.0;      // in scene pixels
 static const float MOON_RADIUS_HEART = 40.0;   // the heart-shaped moon of the 14th of February: wider than the saucer's heart
 static const float MOON_RADIUS_HALLOWEEN = 24.0;
 static const float HARVEST_MOON_RADIUS = 36.0;   // the Tsukimi moon: three times the ordinary one
-// The moon climbs from MOON_Y_LOW (behind the buildings) to MOON_Y_HIGH, as a
-// fraction of the window height, between these two points of the round (0 to 1).
+// The moon hangs in the upper left from the start of a round (it fades in with the stars)
+// and slowly sinks towards the lower right, behind the skyline at FADE_START.
+// MOON_Y_HIGH / MOON_Y_LOW are fractions of the window height.
 static const float MOON_Y_LOW = 0.04;
-static const float MOON_Y_HIGH = 0.68;
-static const float MOON_RISE_START = 0.26;   // after the skyline is built (WINDOWS_DONE)
-static const float MOON_RISE_END = 0.55;
+static const float MOON_Y_HIGH = 0.66;
+static const float MOON_SET_START = 0.70;     // from here it dims a little as it nears the horizon
+static const float MOON_RISE_START = 0.02;    // fade-in, counted from the end of the opening
+static const float MOON_RISE_END = 0.18;
+// After the rain: the sky stays damp and glowing for this long (seconds).
+static const float RAIN_AFTER = 40.0;
 // How much the stars near the moon are washed out at full moon (0 to 1), and
 // how much rain dims the moon (0 to 1).
 static const float MOON_WASH = 0.85;
@@ -262,6 +269,13 @@ static const float3 FIREWORK_COLORS[4] = {
 // Multiplier applied while the active window shows the alternate screen
 // (vim, less, htop ...). 1 = no change, 0 = hide everything.
 static const float ALT_SCREEN_DIM = 0.35;
+// Moonlight is weakened right around text, so that white letters stay readable over the moon:
+// within about TEXT_SHADE_RADIUS pixels of a letter the moon's light is cut by up to
+// TEXT_SHADE_STRENGTH (0 to 1). TEXT_SHADE_GAIN is how quickly it gets there as more of
+// the surroundings are text. Set the strength to 0 to turn it off.
+static const float TEXT_SHADE_STRENGTH = 0.92;
+static const float TEXT_SHADE_GAIN = 3.0;
+static const float TEXT_SHADE_RADIUS = 1.0;   // 1 = rings of 2, 4 and 6 pixels; raise it on high-dpi screens
 
 static const float3 STAR_PALETTE[5] = {
     float3(0.85, 0.90, 1.00), float3(0.55, 0.65, 1.00), float3(1.00, 0.90, 0.70),
@@ -907,17 +921,13 @@ moon_phase(uint round_n) {
     return MOON_PHASE >= 0.0 ? MOON_PHASE : 0.15 + 0.85 * rnd(hash2(round_n, 2024u));
 }
 
-// Where the moon is, in pixels. It climbs out from behind the skyline during the
-// first part of every round, from the left or the right edge (chosen per round).
-// A scene can later pass its own horizon height instead of the skyline.
+// Where the moon is, in pixels: high on the left at the start of the round, sinking
+// slowly down a slanted line to the right, easing as it nears the skyline.
 float2
 moon_centre(float W, float H, float ph, uint round_n, float rise, float set) {
-    float side = rnd(hash2(round_n, 77u), 0u) < 0.5 ? -1.0 : 1.0;
-    float x0 = side > 0.0 ? 0.86 : 0.14;
-    float x1 = side > 0.0 ? 0.64 : 0.36;
-    float y = lerp(MOON_Y_LOW, MOON_Y_HIGH, rise) + 0.06 * sin(3.14159265 * ph) * rise;
-    y = lerp(y, MOON_Y_LOW, set);   // at the end of the round it sets behind the skyline
-    return float2(lerp(x0, x1, ph) * W, y * H);
+    float t = saturate(ph / FADE_START);
+    float e = lerp(t, sin(1.5707963 * t), 0.5);
+    return float2(lerp(0.20, 0.80, t) * W, lerp(MOON_Y_HIGH, MOON_Y_LOW, e) * H);
 }
 
 float
@@ -940,6 +950,47 @@ moon_wash(float2 p, float U, float2 c, float R, float strength) {
     float dist = length(floor(p / U) - floor(c / U));
     if (dist < R && strength > 0.0) return 1.0;   // nothing shows through the moon itself
     return strength * (1.0 - smoothstep(R * 1.2, R * 4.5, dist));
+}
+
+// How damp the world is after rain: 0 while it is raining hard, up to 1 as the rain thins
+// and just after, and back to 0 over RAIN_AFTER seconds. s is the time since the rain ended
+// (negative while it is still falling); the event of the previous slot is looked at too.
+float
+rain_glow(uint ts, float fr, Event e0) {
+    float s = 1.0e6;
+    bool has = e0.h != 0u;
+    if (has && e0.lt > e0.dur) s = e0.lt - e0.dur;
+    else if (has && e0.lt >= 0.0) s = e0.lt - e0.dur;   // still falling
+    else {
+        uint slot = fast_slot(RAIN_SLOT, 200.0);
+        if (ts >= slot) {
+            Event ep = make_event(ts - slot, fr, RAIN_SLOT, RAIN_CHANCE, 90.0, 110.0, 5150u);
+            if (ep.h != 0u) s = ep.lt + float(slot) - ep.dur;
+        }
+    }
+    return smoothstep(-10.0, 2.0, s) * (1.0 - smoothstep(4.0, RAIN_AFTER, s));
+}
+
+// The moon seen through damp air or thin cloud: a soft, wide halo.
+float3
+moon_veil(float2 p, float U, float2 c, float R, float k) {
+    if (k <= 0.0) return float3(0.0);
+    float d = length(p / U - c / U) / R;
+    float h = 0.6 * exp(-d * d / 4.0) + 0.4 * exp(-d * d / 25.0);
+    return float3(0.74, 0.82, 1.0) * (0.20 * k * h);
+}
+
+// Damp, glowing air near the ground after rain: drifting mist in cool and warm tints.
+float3
+wet_mist(float2 p, float U, float W, float H, float tt, float k) {
+    if (k <= 0.0) return float3(0.0);
+    float y = p.y / H;
+    float band = 1.0 - smoothstep(0.0, 0.40, y);
+    float x = p.x / (U * 30.0);
+    float n1 = vnoise(x + tt * 0.03, 8801u);
+    float n2 = vnoise(x * 0.5 - tt * 0.02 + 17.0, 8802u);
+    float3 col = lerp(float3(0.30, 0.42, 0.75), float3(1.0, 0.62, 0.35), smoothstep(0.45, 0.8, n2));
+    return col * (0.07 * k * band * (0.4 + 0.6 * n1));
 }
 
 // The carved face of the Halloween pumpkin moon. u is the position on the moon, in units of its
@@ -2715,7 +2766,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
         // and the moon sets behind the skyline.
         act_gate = smoothstep(0.3, 0.8, rise_s) * (1.0 - smoothstep(0.0, 0.15, f));
         moon_rise = smoothstep(ph_s + MOON_RISE_START, ph_s + MOON_RISE_END, ph);
-        moon_set = smoothstep(0.0, 0.55, f);
+        moon_set = smoothstep(MOON_SET_START, FADE_START, ph);
         bgrowth = rise_b * (1.0 - smoothstep(0.0, 0.65, f));
         low_first = 1.0 - smoothstep(0.0, 0.02, f);
         beacon_on = smoothstep(0.75, 1.0, rise_b) * (1.0 - smoothstep(0.55, 0.80, f));
@@ -2731,6 +2782,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     float cyc_ph = (BUILDUP_PERIOD > 0u) ? round_ph : (float(ts % 300u) + fr) / 300.0;
 
     float3 fx = float3(0.0);
+    g_moon_fx = float3(0.0);
 
     // Rain falls in front of everything, the skyline included.
     Event e_rain = make_event(ts, fr, RAIN_SLOT, RAIN_CHANCE, 90.0, 110.0, 5150u);
@@ -2745,10 +2797,16 @@ scene(float2 p, float2 vp, uint ts, float fr,
     float moon_R = SEASON == 5 ? HARVEST_MOON_RADIUS : moon_radius();
     float tt_moon = float(ts % 3600u) + fr;
     float2 spook = SEASON == 7 ? halloween_spook(ts, fr) : float2(0.0);   // x: the eerie mist, y: the pumpkin face
-    float moon_vis = min(sgrowth, 1.0) * smoothstep(0.0, 0.1, moon_rise) * (1.0 - RAIN_MOON_DIM * saturate(rain_env));
+    // Damp air after (and just before the end of) rain. It leaves with the windows at the end of the round.
+    float glow = SHOW_RAIN ? rain_glow(ts, fr, e_rain) * min(bgrowth, 1.0) : 0.0;
+    // The moon's farewell: as it touches the skyline the sky brightens for a moment, then dims.
+    float farewell = smoothstep(0.84, 0.93, round_ph) * (1.0 - smoothstep(0.93, 0.97, round_ph));
+    float veil_fade = 1.0 - smoothstep(0.80, 0.93, round_ph);   // the halo shrinks with the moon
+    float moon_base = min(sgrowth, 1.0) * moon_rise * (1.0 - 0.35 * moon_set);
+    float moon_vis = moon_base * (1.0 - RAIN_MOON_DIM * saturate(rain_env));
     float star_dim = (SHOW_MOON || SEASON == 5)
         ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis) : 1.0;
-    star_dim *= 1.0 - STAR_RAIN_DIM * saturate(rain_env);
+    star_dim *= (1.0 - STAR_RAIN_DIM * saturate(rain_env)) * (1.0 - 0.45 * glow);
     if (g_scene == 4) star_dim *= HW_STAR_DIM;
     float sky_clear = (1.0 - saturate(rain_env)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
 
@@ -2768,14 +2826,14 @@ scene(float2 p, float2 vp, uint ts, float fr,
         // The countryside: hills in front of a faintly glowing sky.
         float sky_h;
         fx += countryside(p, U, vp.x, vp.y, ts, fr, bgrowth, min(sgrowth, 1.0), act_gate, round_n,
-                         moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.12 * vp.y, 0.30 * vp.y, moon_c.y), covered, sky_h);
+                         moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.30 * vp.y, 0.46 * vp.y, moon_c.y), covered, sky_h);
         // Stars fade out just above the hills, as they do near a real horizon.
         star_dim *= smoothstep(1.0, 0.09 * vp.y / U, sky_h);
     } else if (g_scene == 3) {
         // The mountains: jagged ridges, a camp, a stream.
         float sky_h;
         fx += mountain(p, U, vp.x, vp.y, ts, fr, bgrowth, min(sgrowth, 1.0), act_gate, round_n,
-                       moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.12 * vp.y, 0.30 * vp.y, moon_c.y),
+                       moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.30 * vp.y, 0.46 * vp.y, moon_c.y),
                        saturate(rain_env), covered, sky_h);
         star_dim *= smoothstep(1.0, 0.09 * vp.y / U, sky_h);
     } else if (g_scene == 4) {
@@ -2824,14 +2882,22 @@ scene(float2 p, float2 vp, uint ts, float fr,
         if (SHOW_AURORA && g_scene != 4 && e_aurora.active) fx += aurora(p, vp.y, U, e_aurora.lt, event_env(e_aurora, 15.0) * min(sky_clear, 1.0 - saturate(rain_env * 4.0)), e_aurora.h);
         Event e_fire = make_event(ts, fr, FIREWORKS_SLOT, FIREWORKS_CHANCE, 40.0, 0.0, 4545u);
         if (SHOW_FIREWORKS && e_fire.active) fx += fireworks(p, U, vp.x, vp.y, e_fire.lt, e_fire.h) * sky_clear;
-        if (SHOW_MOON && SEASON != 5) fx += moon(p, U, moon_c, moon_ph, moon_vis, spook.y * smoothstep(0.3, 0.8, moon_vis), tt_moon);
+        if (SHOW_MOON) g_moon_fx += moon_veil(p, U, moon_c, moon_R, moon_base * veil_fade * (0.30 * saturate(rain_env) + 0.85 * glow));
+        if (SHOW_MOON && farewell > 0.0) {
+            float2 dg = float2((p.x - moon_c.x) / (0.16 * vp.x), (p.y - 0.07 * vp.y) / (0.12 * vp.y));
+            float amp = farewell * (0.55 + 0.45 * moon_ph) * (1.0 - saturate(rain_env * 2.0));
+            g_moon_fx += float3(0.80, 0.86, 1.0) * (0.12 * amp * exp(-dot(dg, dg) * 1.6));
+        }
+        if (SHOW_MOON && SEASON != 5) g_moon_fx += moon(p, U, moon_c, moon_ph, moon_vis, spook.y * smoothstep(0.3, 0.8, moon_vis), tt_moon);
         if (SEASON == 2) fx += new_year_fireworks(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         if (SEASON == 3) fx += (valentine(p, U, vp.x, vp.y, ts, fr) + heart_stars(p, U, vp.x, vp.y, ts, fr) + heart_meteors(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
         if (SEASON == 4) fx += tanabata(p, U, vp.x, vp.y, ts, fr, cyc_ph, min(sgrowth, 1.0)) * star_dim;
-        if (SEASON == 5) fx += harvest_moon(p, U, moon_c, moon_vis, ts, fr);
+        if (SEASON == 5) g_moon_fx += harvest_moon(p, U, moon_c, moon_vis, ts, fr);
         if (SEASON == 7) fx += halloween(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, spook.x * (1.0 - saturate(rain_env * 3.0)), spook.y * smoothstep(0.3, 0.8, moon_vis)) * act_gate;
         if (SEASON == 8) fx += (fireworks_festival(p, U, vp.x, vp.y, ts, fr) + meteor_shower(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
     }
+
+    if (g_scene != 4) fx += wet_mist(p, U, vp.x, vp.y, tt_moon, glow);
 
     // In front of everything, the skyline included. The sleigh flies over the roofs
     // and may cross right in front of the buildings.
@@ -2879,7 +2945,29 @@ fragment_main(
                       d.mouse_pos, d.mouse_button_pressed.x, d.wrapped_time(10u));
 
     float dim = lerp(1.0, ALT_SCREEN_DIM, d.active_window_alternate_screen);
-    float3 add = fx * (BRIGHTNESS * mask * dim);
+    // The moon's light, held back around text: look at a few rings of pixels around this
+    // one and see how many of them are not plain background.
+    float3 mfx = g_moon_fx;
+    if (TEXT_SHADE_STRENGTH > 0.0 && max(mfx.r, max(mfx.g, mfx.b)) > 0.02) {
+        float2 px = 1.0 / vp;
+        float text = 0.0;
+        float n = 0.0;
+        for (int ring = 0; ring < 3; ring++) {
+            float r = 2.0 * float(ring + 1) * TEXT_SHADE_RADIUS;
+            int cnt = ring == 0 ? 6 : 8;
+            for (int k = 0; k < cnt; k++) {
+                float a = 6.2831853 * float(k) / float(cnt);
+                float3 c = t.backbuffer.Sample(t.pos + float2(cos(a), sin(a)) * r * px).rgb;
+                float3 e1 = abs(c - d.background.rgb);
+                float3 e2 = abs(c - d.active_window_background.rgb);
+                float df = min(max(e1.r, max(e1.g, e1.b)), max(e2.r, max(e2.g, e2.b)));
+                text += smoothstep(0.004, 0.03, df);
+                n += 1.0;
+            }
+        }
+        mfx *= 1.0 - TEXT_SHADE_STRENGTH * saturate(text / n * TEXT_SHADE_GAIN);
+    }
+    float3 add = (fx + mfx) * (BRIGHTNESS * mask * dim);
     float3 rgb = color.rgb + add;
     // With a translucent window the background pixels are see-through, which
     // would make the dots see-through as well. Make lit pixels opaque.
