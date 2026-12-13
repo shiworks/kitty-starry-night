@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-12 h   (twelve-minute rounds, with a dawn at the end of each)
+// Revision: 2026-12-14 a   (the moon sets on the ridge and glides; the camp turns in for the night; windows go out late)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -64,6 +64,7 @@ static const int SCENE_ORDER[5] = { 0, 2, 1, 3, 4 };
 
 // The scene being shown now. It is worked out once per pixel at the start of scene().
 static int g_scene = 0;
+static float g_round_ph = 0.35;   // how far the round has got (0..1), for things that go out late in the night
 // The light of the moon and the dawn, kept apart so that it can be
 // shaded near text; see the end of fragment_main.
 static float3 g_moon_fx = float3(0.0);
@@ -175,7 +176,7 @@ static const float UFO_CHANCE = 0.012;      // 0 = never. 0.012 = about one ever
 // More sky events, same idea as the aeroplane and the UFO above.
 // Aurora: slow curtains of green light that turn violet higher up.
 static const uint AURORA_SLOT = 900u;       // seconds per slot
-static const float AURORA_CHANCE = 0.17;    // about once every 90 minutes, for 3 to 4 minutes: lucky if you see it
+static const float AURORA_CHANCE = 0.05;    // about once every 5 hours (every 1.5 hours in the mountains), for 3 to 4 minutes: lucky if you see it
 // Scenes can raise this to make the aurora more common (the mountains use 3).
 static const float AURORA_RATE = 1.0;
 static const float AURORA_BRIGHTNESS = 0.22;   // it used to be 0.40
@@ -235,6 +236,8 @@ static const float HARVEST_MOON_RADIUS = 36.0;   // the Tsukimi moon: three time
 // MOON_Y_HIGH / MOON_Y_LOW are fractions of the window height.
 static const float MOON_Y_LOW = 0.04;
 static const float MOON_Y_HIGH = 0.66;
+static const float MOON_END_MOUNTAINS = 0.38;   // where the moon touches the ridge at the end of a round
+static const float MOON_END_COUNTRY = 0.28;
 static const float MOON_SET_START = 0.76;     // from here it dims a little as it nears the horizon
 static const float MOON_RISE_START = 0.01;    // fade-in, counted from the end of the opening
 static const float MOON_RISE_END = 0.07;
@@ -688,7 +691,10 @@ eval_layer(int layer, float2 p, float U, float H, uint ts, float fr, float tsec,
                         float bias = WINDOW_LOW_FIRST * low_first;
                         float thr = lerp(rnd(wh, 9u), hf, bias);
                         float join = saturate((growth - thr * (1.0 - 1.0 / WINDOW_JOIN_SOFTNESS)) * WINDOW_JOIN_SOFTNESS);
-                        r.light = WINDOW_COLOR * (e * LAYER_LIGHT[layer] * join);
+                        // Late in the night some of the windows go out, one by one, towards dawn.
+                        float out_at = lerp(0.50, 0.92, rnd(wh, 11u));
+                        float gone = rnd(wh, 12u) < 0.75 ? smoothstep(out_at, out_at + 0.008, g_round_ph) : 0.0;
+                        r.light = WINDOW_COLOR * (e * LAYER_LIGHT[layer] * join * (1.0 - gone));
                     }
                 }
             }
@@ -928,11 +934,22 @@ moon_phase(uint round_n) {
 
 // Where the moon is, in pixels: high on the left at the start of the round, sinking
 // slowly down a slanted line to the right, easing as it nears the skyline.
+// Where the moon ends up when the round turns to dawn, as a fraction of the window height:
+// on the ridge in the mountains and the countryside, on the horizon at sea, low between the
+// buildings in the city and on the highway.
+float
+moon_end_y() {
+    if (g_scene == 3) return MOON_END_MOUNTAINS;
+    if (g_scene == 1) return MOON_END_COUNTRY;
+    if (g_scene == 2) return SEA_HORIZON;
+    return MOON_Y_LOW;
+}
+
 float2
 moon_centre(float W, float H, float ph, uint round_n, float rise, float set) {
     float t = saturate(ph / FADE_START);
     float e = lerp(t, sin(1.5707963 * t), 0.5);
-    return float2(lerp(0.20, 0.80, t) * W, lerp(MOON_Y_HIGH, MOON_Y_LOW, e) * H);
+    return float2(lerp(0.20, 0.80, t) * W, lerp(MOON_Y_HIGH, moon_end_y(), e) * H);
 }
 
 float
@@ -952,9 +969,9 @@ moon_colour() {
 // How much the stars around the moon are washed out: 0 = untouched, 1 = gone.
 float
 moon_wash(float2 p, float U, float2 c, float R, float strength) {
-    float dist = length(floor(p / U) - floor(c / U));
-    if (dist < R && strength > 0.0) return 1.0;   // nothing shows through the moon itself
-    return strength * (1.0 - smoothstep(R * 1.2, R * 4.5, dist));
+    float dist = length(floor(p / U) + 0.5 - c / U);
+    float body = strength > 0.0 ? saturate(R - dist + 0.5) : 0.0;   // nothing shows through the moon itself
+    return max(body, strength * (1.0 - smoothstep(R * 1.2, R * 4.5, dist)));
 }
 
 // How damp the world is after rain: 0 while it is raining hard, up to 1 as the rain thins
@@ -1100,20 +1117,24 @@ heart_moon(float2 g, float R, float tt) {
 float3
 moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, float tt) {
     float R = moon_radius();
-    float2 g = floor(p / U) - floor(c / U);   // scene pixels from the centre
+    float2 g = floor(p / U) + 0.5 - c / U;   // scene pixels from the centre, to a fraction of a pixel
     if (face > 0.3) g.x += frac(tt * 9.0) < 0.5 ? 1.0 : -1.0;   // the pumpkin shakes with laughter
     float dist = length(g);
     if (dist > R * 2.4) return float3(0.0);
     if (SEASON == 3) return heart_moon(g, R, tt) * vis;
     float phase = round_n_phase;
-    float lit = 0.0;
-    if (dist < R) {
+    // The edges are blended by how much of the cell is covered, so that the moon glides instead
+    // of stepping from cell to cell.
+    float cov = saturate(R - dist + 0.5);
+    float glow = 0.10 * (1.0 - smoothstep(R, R * 2.4, dist));      // a soft glow around it
+    float lit = glow;
+    if (cov > 0.0) {
         // The dark part is a second disk of the same size, slid to the right.
         float off = phase * 2.0 * R;
-        lit = length(g - float2(off, 0.0)) < R ? 0.07 : 1.0;   // a faint earthshine
-        if (face > 0.0) lit *= 1.0 - 0.93 * face * pumpkin_cut(g / R, tt);
-    } else {
-        lit = 0.10 * (1.0 - smoothstep(R, R * 2.4, dist));      // a soft glow around it
+        float cov2 = saturate(R - length(g - float2(off, 0.0)) + 0.5);
+        float body = lerp(1.0, 0.07, cov2);                     // a faint earthshine
+        if (face > 0.0) body *= 1.0 - 0.93 * face * pumpkin_cut(g / R, tt);
+        lit = lerp(glow, body, cov);
     }
     return moon_colour() * (lit * vis);
 }
@@ -1431,23 +1452,35 @@ static const uint RABBIT_B[13] = {
 float3
 harvest_moon(float2 p, float U, float2 cpx, float vis, uint ts, float fr) {
     float R = HARVEST_MOON_RADIUS;
-    float2 c = floor(cpx / U);
-    float2 g = floor(p / U) - c;
+    float2 g = floor(p / U) + 0.5 - cpx / U;   // to a fraction of a pixel, so the moon glides
     float dist = length(g);
     if (dist > R * 2.2) return float3(0.0);
-    float lit;
-    if (dist < R) {
-        int lx = int(floor(g.x / 2.0)) + 15;
-        int row = 6 - int(floor(g.y / 2.0));
+    float cov = saturate(R - dist + 0.5);
+    float lit = 0.14 * (1.0 - smoothstep(R, R * 2.2, dist));
+    if (cov > 0.0) {
         float tt = float(ts % 30u) + fr;
         bool gathered = (tt > 24.0 && tt < 25.2) || (tt > 26.4 && tt < 27.4);
-        bool rabbit = false;
-        if (row >= 0 && row <= 12) rabbit = gathered ? spr(RABBIT_B[row], lx) : spr(RABBIT_A[row], lx);
+        // The rabbit, looked up between its pixels so that it moves smoothly too.
+        float sx = (g.x - 0.5) / 2.0 + 15.0;
+        float sy = 6.0 - (g.y - 0.5) / 2.0;
+        int ix = int(floor(sx));
+        int iy = int(floor(sy));
+        float fx0 = sx - floor(sx);
+        float fy0 = sy - floor(sy);
+        float rabbit = 0.0;
+        for (int j = 0; j < 2; j++) {
+            int row = iy + j;
+            if (row < 0 || row > 12) continue;
+            float wy = j == 0 ? 1.0 - fy0 : fy0;
+            for (int i = 0; i < 2; i++) {
+                float wx = i == 0 ? 1.0 - fx0 : fx0;
+                bool b = gathered ? spr(RABBIT_B[row], ix + i) : spr(RABBIT_A[row], ix + i);
+                if (b) rabbit += wx * wy;
+            }
+        }
         // A little mottling, like the dark seas of the real moon.
         float mottle = 0.93 + 0.07 * vnoise(g.x / 9.0 + g.y * 0.37, 5555u);
-        lit = (rabbit ? 0.58 : 1.0) * mottle;
-    } else {
-        lit = 0.14 * (1.0 - smoothstep(R, R * 2.2, dist));
+        lit = lerp(lit, lerp(1.0, 0.58, rabbit) * mottle, cov);
     }
     return float3(1.0, 0.90, 0.62) * (lit * vis);
 }
@@ -2457,6 +2490,9 @@ countryside(float2 p, float U, float W, float H, uint ts, float fr, float bg, fl
         if (dxw > -6.0 && dxw < 10.0) {
             float wy = cs_ridge(wx, 1, seed, Hc) - 6.0;
             float on = step(0.3, rnd(hash3(uint(int(s)), ts / 120u, 3u), 0u));
+            // Late in the night the farmhouses go dark, one by one.
+            float out_h = lerp(0.50, 0.90, rnd(hw, 4u));
+            on *= 1.0 - (rnd(hw, 5u) < 0.8 ? smoothstep(out_h, out_h + 0.01, g_round_ph) : 0.0);
             float2 d = float2(dxw, g.y - wy);
             float3 wc = float3(1.0, 0.72, 0.35);
             if (d.y >= 0.0 && d.y < 2.0 && ((d.x >= 0.0 && d.x < 2.0) || (d.x >= 4.0 && d.x < 6.0 && rnd(hw, 3u) < 0.6)))
@@ -2473,6 +2509,8 @@ countryside(float2 p, float U, float W, float H, uint ts, float fr, float bg, fl
             float fx0 = sf * 60.0 + 6.0 + floor(rnd(hf, 2u) * 45.0);
             float fy0 = cs_ridge(fx0, 0, seed, Hc) - 5.0;
             float onf = step(0.3, rnd(hash3(uint(int(sf)), ts / 150u, 4u), 0u));
+            float out_f = lerp(0.50, 0.90, rnd(hf, 4u));
+            onf *= 1.0 - smoothstep(out_f, out_f + 0.01, g_round_ph);
             if (g.x == fx0 && g.y == fy0) acc += float3(1.0, 0.72, 0.35) * (0.55 * onf * lit);
         }
     }
@@ -2623,7 +2661,7 @@ mt_person_bit(int row, int col) {
 }
 
 float3
-mountain(float2 p, float U, float W, float H, uint ts, float fr, float bg, float sg, float act,
+mountain(float2 p, float U, float W, float H, uint ts, float fr, float cg, float sg, float act,
          uint round_n, float moon_x, float moon_str, float rain, out bool covered, out float sky_h) {
     float2 g = floor(p / U);
     float Hc = H / U;
@@ -2634,7 +2672,6 @@ mountain(float2 p, float U, float W, float H, uint ts, float fr, float bg, float
     float camp_y = floor(MT_CAMP_ROW * Hc);
     float far_y = mt_ridge(g.x, 0, seed, Hc, camp_x);
     float near_y = mt_ridge(g.x, 1, seed, Hc, camp_x);
-    float lit = smoothstep(0.0, 0.2, bg);
     float3 haze = float3(0.50, 0.62, 1.0);
     float3 acc = float3(0.0);
     covered = false;
@@ -2676,12 +2713,24 @@ mountain(float2 p, float U, float W, float H, uint ts, float fr, float bg, float
     if (abs(dxc) < 150.0 && g.y < camp_y + 70.0) {
         float n = mt_people(round_n);
         float flick = 0.75 + 0.25 * vnoise(tm * 11.0, 8901u) + 0.10 * vnoise(tm * 27.0, 8902u);
+        // Late in the night the fire is left to die down to embers, and nobody feeds it again.
+        float fl = 1.0 - smoothstep(0.64, 0.86, g_round_ph);
+        float fs = 0.2 + 0.8 * fl;
         // Now and then a log goes on and the fire flares up.
         Event ef = make_event(ts, fr, 75u, 0.5, 8.0, 0.0, 7373u);
-        float flare = ef.active ? smoothstep(0.0, 0.4, ef.lt) * (1.0 - smoothstep(1.0, 6.0, ef.lt)) : 0.0;
+        float flare = ef.active ? smoothstep(0.0, 0.4, ef.lt) * (1.0 - smoothstep(1.0, 6.0, ef.lt)) * fl : 0.0;
+        // Everybody turns in, one by one, before the moon is down, and comes out again at dawn.
+        int nt = 1 + (n >= 3.0 ? 1 : 0) + (n >= 5.0 ? 1 : 0);
+        float sleep_at[5];
+        float up_at[5];
+        for (int j = 0; j < 5; j++) {
+            sleep_at[j] = lerp(0.60, 0.80, rnd(hash2(round_n, 6500u + uint(j))));
+            up_at[j] = FADE_START + lerp(0.05, 0.30, rnd(hash2(round_n, 6600u + uint(j)))) * (1.0 - FADE_START);
+        }
         // In the rain everybody is in the tent: the fire goes out and the people are gone,
         // and only the tents stay lit. It fades over the first seconds of rain.
-        float fi = (1.0 - smoothstep(0.0, 0.6, saturate(rain))) * lit;
+        float clit = smoothstep(0.0, 0.2, cg);
+        float fi = (1.0 - smoothstep(0.0, 0.6, saturate(rain))) * clit;
 
         // Tents, lit from inside by a lantern: more of them when there are more people.
         float tents[3] = { -30.0, 34.0, -54.0 };
@@ -2692,6 +2741,15 @@ mountain(float2 p, float U, float W, float H, uint ts, float fr, float bg, float
             float dx = g.x - tx;
             float h = g.y - camp_y;
             if (abs(dx) < 26.0 && h > -16.0 && h < 24.0) {
+                // Its lantern is turned down to a spark when its sleepers lie down, and stays so.
+                float turned = 0.0;
+                float cnt = 0.0;
+                for (int j = 0; j < 5; j++) {
+                    if (float(j) >= n || (j % nt) != k) continue;
+                    turned += smoothstep(sleep_at[j], sleep_at[j] + 0.012, g_round_ph);
+                    cnt += 1.0;
+                }
+                float lamp = 1.0 - 0.90 * (cnt > 0.0 ? turned / cnt : 0.0);
                 float tint = 0.85 + 0.3 * rnd(hash2(round_n, 6300u + uint(k)));
                 float3 tc = float3(1.0, 0.62, 0.25) * tint;
                 if (h >= 0.0 && h < 9.0) {
@@ -2700,30 +2758,30 @@ mountain(float2 p, float U, float W, float H, uint ts, float fr, float bg, float
                         float body = 0.26;
                         if (abs(dx) < 0.6 && h < 5.0) body = 0.62;       // the door
                         if (abs(dx) >= hw - 0.5) body = 0.10;            // the edge of the cloth
-                        acc += tc * (body * lit);
+                        acc += tc * (body * clit * lamp);
                     }
                 }
-                acc += tc * (0.09 * lit * exp(-(dx * dx + (h - 4.0) * (h - 4.0)) / 110.0));
+                acc += tc * (0.09 * clit * lamp * exp(-(dx * dx + (h - 4.0) * (h - 4.0)) / 110.0));
             }
         }
 
         // The fire: logs, flames, a warm glow on everything near it.
         float dyl = g.y - camp_y;
-        if (dyl >= 0.0 && dyl < 2.0 && abs(dxc) <= 3.0) acc += float3(0.35, 0.14, 0.04) * (0.9 * fi * (0.6 + 0.4 * flick));
-        float fh = 3.0 + 2.5 * vnoise(tm * 8.0, 8903u) + 3.5 * flare;
+        if (dyl >= 0.0 && dyl < 2.0 && abs(dxc) <= 3.0) acc += float3(0.35, 0.14, 0.04) * (0.9 * fi * (0.25 + 0.75 * fl) * (0.6 + 0.4 * flick));
+        float fh = (3.0 + 2.5 * vnoise(tm * 8.0, 8903u)) * smoothstep(0.05, 0.6, fl) + 3.5 * flare;
         float dyf = g.y - camp_y - 1.0;
-        if (dyf >= 0.0 && dyf < fh) {
+        if (dyf >= 0.0 && dyf < fh && fh > 1.0) {
             float tt = dyf / fh;
             float sway = sin(tm * 9.0 + dyf) * 0.8 * tt;
             if (abs(dxc - sway) <= 2.5 * (1.0 - tt) + 0.5)
                 acc += lerp(float3(1.0, 0.85, 0.35), float3(1.0, 0.25, 0.05), tt) * (0.95 * fi * flick);
         }
         float r2 = dxc * dxc + (g.y - camp_y - 2.0) * (g.y - camp_y - 2.0);
-        acc += float3(1.0, 0.50, 0.15) * (fi * flick * (1.0 + 0.8 * flare) * (0.30 * exp(-r2 / 338.0) + 0.035 * exp(-r2 / 1100.0)));
+        acc += float3(1.0, 0.50, 0.15) * (fi * fs * flick * (1.0 + 0.8 * flare) * (0.30 * exp(-r2 / 338.0) + 0.035 * exp(-r2 / 1100.0)));
 
         // Sparks that rise, drift and die out; a burst when the fire flares.
         if (abs(dxc) < 16.0 && g.y > camp_y && g.y < camp_y + 28.0) {
-            int nsp = 6 + int(8.0 * flare);
+            int nsp = int((6.0 + 8.0 * flare) * smoothstep(0.2, 0.7, fl));
             for (int k = 0; k < 14; k++) {
                 if (k >= nsp) break;
                 uint hk = hash2(uint(k), 6400u);
@@ -2745,8 +2803,10 @@ mountain(float2 p, float U, float W, float H, uint ts, float fr, float bg, float
             float lx = g.x - (camp_x + o - 3.0);
             int col = left ? int(floor(lx)) : 6 - int(floor(lx));
             int row = int(floor(camp_y + 4.0 - g.y));
-            if (lx >= 0.0 && lx < 7.0 && row >= 0 && row < 5 && mt_person_bit(row, col))
-                acc += float3(1.0, 0.55, 0.25) * ((row < 2 ? 0.32 : 0.24) * fi * (0.6 + 0.4 * flick));
+            // Out by the fire until bedtime, back by it when the dawn comes.
+            float here = max(1.0 - smoothstep(sleep_at[k], sleep_at[k] + 0.012, g_round_ph), smoothstep(up_at[k], up_at[k] + 0.012, g_round_ph));
+            if (here > 0.0 && lx >= 0.0 && lx < 7.0 && row >= 0 && row < 5 && mt_person_bit(row, col))
+                acc += float3(1.0, 0.55, 0.25) * ((row < 2 ? 0.32 : 0.24) * fi * here * (0.35 + 0.65 * fl) * (0.6 + 0.4 * flick));
         }
     }
     return acc;
@@ -2766,6 +2826,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // How far the build-up has got: 0 = empty, 1 = complete. Above 1 = steady.
     float sgrowth = 2.0;
     float bgrowth = 2.0;
+    float camp_growth = 2.0;   // like bgrowth, but the camp stays a little longer into the dawn
     float beacon_on = 1.0;
     float low_first = 1.0;     // 1 while the skyline builds up (low windows first), 0 once it starts to go out
     float act_gate = 1.0;      // 1 while things may happen in the sky, 0 in the dark opening and at the end
@@ -2792,11 +2853,13 @@ scene(float2 p, float2 vp, uint ts, float fr,
         moon_rise = smoothstep(ph_s + MOON_RISE_START, ph_s + MOON_RISE_END, ph);
         moon_set = smoothstep(MOON_SET_START, FADE_START, ph);
         bgrowth = rise_b * (1.0 - smoothstep(0.0, 0.65, f));
+        camp_growth = rise_b * (1.0 - smoothstep(0.35, 0.95, f));
         low_first = 1.0 - smoothstep(0.0, 0.02, f);
         beacon_on = smoothstep(0.75, 1.0, rise_b) * (1.0 - smoothstep(0.55, 0.80, f));
         // The click star is gone while the sky is dark between rounds, and goes out with the stars.
         click_vis = (1.0 - smoothstep(0.30, 1.0, f)) * smoothstep(ph_s * period, ph_s * period + 2.0, ph * period);
         round_ph = ph;
+        g_round_ph = ph;
         round_n = ts / round_len();
     }
 
@@ -2816,7 +2879,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // The moon: where it is, how much it washes out the stars near it, and how
     // much the rain dims it.
     float2 moon_c = moon_centre(vp.x, vp.y, round_ph, round_n, moon_rise, moon_set);
-    if (SEASON == 5) moon_c.y *= 0.88;
+    if (SEASON == 5) { float ey = moon_end_y() * vp.y; moon_c.y = ey + (moon_c.y - ey) * 0.88; }
     float moon_ph = (SEASON == 5 || SEASON == 7 || SEASON == 3) ? 1.0 : moon_phase(round_n);
     float moon_R = SEASON == 5 ? HARVEST_MOON_RADIUS : moon_radius();
     float tt_moon = float(ts % 3600u) + fr;
@@ -2851,14 +2914,14 @@ scene(float2 p, float2 vp, uint ts, float fr,
         // The countryside: hills in front of a faintly glowing sky.
         float sky_h;
         fx += countryside(p, U, vp.x, vp.y, ts, fr, bgrowth, min(sgrowth, 1.0), act_gate, round_n,
-                         moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.30 * vp.y, 0.46 * vp.y, moon_c.y), covered, sky_h);
+                         moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.28 * vp.y, 0.44 * vp.y, moon_c.y), covered, sky_h);
         // Stars fade out just above the hills, as they do near a real horizon.
         star_dim *= smoothstep(1.0, 0.09 * vp.y / U, sky_h);
     } else if (g_scene == 3) {
         // The mountains: jagged ridges, a camp, a stream.
         float sky_h;
-        fx += mountain(p, U, vp.x, vp.y, ts, fr, bgrowth, min(sgrowth, 1.0), act_gate, round_n,
-                       moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.30 * vp.y, 0.46 * vp.y, moon_c.y),
+        fx += mountain(p, U, vp.x, vp.y, ts, fr, camp_growth, min(sgrowth, 1.0), act_gate, round_n,
+                       moon_c.x / U, moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(0.38 * vp.y, 0.54 * vp.y, moon_c.y),
                        saturate(rain_env), covered, sky_h);
         star_dim *= smoothstep(1.0, 0.09 * vp.y / U, sky_h);
     } else if (g_scene == 4) {
