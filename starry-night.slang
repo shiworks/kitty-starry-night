@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-14 f   (slimmer dolphins; the dawn layers are lighter and misty)
+// Revision: 2026-12-14 g   (a quieter twilight dawn: dark blue, a thin peach band, a violet haze)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -997,38 +997,33 @@ rain_glow(uint ts, float fr, Event e0) {
     return smoothstep(-10.0, 2.0, s) * (1.0 - smoothstep(4.0, RAIN_AFTER, s));
 }
 
-// The first light after the moon has set: a band along the horizon, warm at the bottom and
-// deep blue higher up, stronger on the left (the east, opposite to where the moon went down).
+// The twilight after the moon has set: stars stay, a thin warm band on the horizon with a blue-violet
+// haze above it, stronger on the left (the east, opposite to where the moon went down).
 // Each scene has its own colours. It is only a faint glow, so text stays readable.
 float3
 dawn_glow(float2 p, float W, float H, float k, float dg) {
+    // Twilight before sunrise: the stars stay, the sky keeps its dark blue, and only a thin warm
+    // band of dull peach lies on the horizon, with a soft blue-violet haze above it.
     float3 low, high;
-    if (g_scene == 1)      { low = float3(1.0, 0.70, 0.40); high = float3(0.30, 0.45, 0.70); }
-    else if (g_scene == 2) { low = float3(1.0, 0.60, 0.55); high = float3(0.20, 0.35, 0.65); }
-    else if (g_scene == 3) { low = float3(1.0, 0.75, 0.35); high = float3(0.25, 0.35, 0.65); }
-    else if (g_scene == 4) { low = float3(0.95, 0.50, 0.35); high = float3(0.25, 0.30, 0.60); }
-    else                   { low = float3(1.0, 0.55, 0.35); high = float3(0.25, 0.35, 0.70); }
+    if (g_scene == 1)      { low = float3(0.95, 0.62, 0.42); high = float3(0.30, 0.42, 0.75); }
+    else if (g_scene == 2) { low = float3(0.95, 0.55, 0.50); high = float3(0.25, 0.38, 0.72); }
+    else if (g_scene == 3) { low = float3(0.95, 0.65, 0.38); high = float3(0.28, 0.38, 0.72); }
+    else if (g_scene == 4) { low = float3(0.90, 0.48, 0.38); high = float3(0.28, 0.34, 0.68); }
+    else                   { low = float3(0.95, 0.52, 0.40); high = float3(0.28, 0.38, 0.74); }
     float y = p.y / H;
-    float band = pow(1.0 - smoothstep(0.0, 0.60, y), 1.6);
-    float xs = (p.x / W - 0.18) / 0.55;
-    float side = 0.55 + 0.45 * exp(-xs * xs);
-    float3 col = lerp(low, high, smoothstep(0.02, 0.45, y));
-    float3 acc = col * (DAWN_BRIGHTNESS * k * band * side);
-    // "Yaaya shiroku nari yuku yamagiwa, sukoshi akarite, murasakidachitaru kumo no hosoku tanabikitaru":
-    // first the sky just above the horizon turns white, then it warms (above), then thin
-    // purple streaks of cloud lie across it.
     float hz = moon_end_y();
     float yh = max(y - hz, 0.0);
-    float white = exp(-yh / 0.11) * (1.0 - smoothstep(0.20, 0.60, dg)) * smoothstep(-0.05, 0.12, dg + 0.25);
-    acc += float3(0.80, 0.90, 1.00) * (DAWN_BRIGHTNESS * k * 0.55 * white * side);
-    // A broad, soft band of violet above the warm colours, as in a real dawn.
-    float vb = (yh - 0.21) / 0.18;
-    float pband = exp(-vb * vb) * smoothstep(0.15, 0.6, dg) * (1.0 - smoothstep(0.8, 1.0, dg));
-    acc += float3(0.50, 0.34, 0.78) * (DAWN_BRIGHTNESS * k * 0.40 * pband * side);
-    // A pale yellow layer between the white and the orange.
-    float yb = (yh - 0.06) / 0.07;
-    float yband = exp(-yb * yb) * smoothstep(0.05, 0.4, dg) * (1.0 - smoothstep(0.7, 1.0, dg));
-    acc += float3(1.0, 0.86, 0.50) * (DAWN_BRIGHTNESS * k * 0.40 * yband * side);
+    float xs = (p.x / W - 0.18) / 0.55;
+    float side = 0.55 + 0.45 * exp(-xs * xs);
+    float amp = DAWN_BRIGHTNESS * k * 0.5 * side;
+    // The blue comes first and fills the lower sky, getting a little lighter towards the horizon.
+    float3 acc = high * (amp * 0.55 * exp(-yh / 0.30) * smoothstep(-0.2, 0.3, dg));
+    // A haze of violet above the warm band.
+    float vb = (yh - 0.10) / 0.16;
+    acc += float3(0.42, 0.33, 0.76) * (amp * 0.50 * exp(-vb * vb) * smoothstep(0.0, 0.5, dg));
+    // The warm band: thin, on the horizon, and it only shows in the second half.
+    acc += low * (amp * 0.95 * exp(-yh / 0.028) * smoothstep(0.20, 0.70, dg));
+    // Thin cloud over it, lit along the edges with a trace of violet.
     float streaks = 0.0;
     for (int i = 0; i < 4; i++) {
         float ri = rnd(hash2(g_round_n, 6900u + uint(i)));
@@ -1039,7 +1034,7 @@ dawn_glow(float2 p, float W, float H, float k, float dg) {
         streaks += exp(-pow((p.y / H - yc) / th, 2.0)) * brk * (0.7 + 0.3 * ri);
     }
     float pu = smoothstep(0.25, 0.65, dg) * (1.0 - smoothstep(0.80, 1.0, dg));
-    acc += float3(0.62, 0.40, 0.88) * (DAWN_BRIGHTNESS * k * 0.28 * saturate(streaks) * pu * (0.6 + 0.4 * side));
+    acc += float3(0.60, 0.42, 0.85) * (amp * 0.30 * saturate(streaks) * pu);
     return acc;
 }
 
