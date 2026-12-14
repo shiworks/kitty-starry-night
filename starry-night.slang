@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-14 d   (dolphins at sea; the dawn turns white, then warm, with thin purple clouds)
+// Revision: 2026-12-14 e   (dolphins are easier to see; the dawn is broader and softer)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1019,19 +1019,23 @@ dawn_glow(float2 p, float W, float H, float k, float dg) {
     // purple streaks of cloud lie across it.
     float hz = moon_end_y();
     float yh = max(y - hz, 0.0);
-    float white = exp(-yh / 0.035) * (1.0 - smoothstep(0.20, 0.60, dg)) * smoothstep(-0.05, 0.12, dg + 0.25);
-    acc += float3(0.80, 0.90, 1.00) * (DAWN_BRIGHTNESS * k * 0.9 * white * side);
+    float white = exp(-yh / 0.11) * (1.0 - smoothstep(0.20, 0.60, dg)) * smoothstep(-0.05, 0.12, dg + 0.25);
+    acc += float3(0.80, 0.90, 1.00) * (DAWN_BRIGHTNESS * k * 0.55 * white * side);
+    // A broad, soft band of violet above the warm colours, as in a real dawn.
+    float vb = (yh - 0.20) / 0.14;
+    float pband = exp(-vb * vb) * smoothstep(0.15, 0.6, dg) * (1.0 - smoothstep(0.8, 1.0, dg));
+    acc += float3(0.50, 0.32, 0.80) * (DAWN_BRIGHTNESS * k * 0.55 * pband * side);
     float streaks = 0.0;
     for (int i = 0; i < 4; i++) {
         float ri = rnd(hash2(g_round_n, 6900u + uint(i)));
         float yc = hz + 0.07 + 0.075 * float(i) + 0.02 * ri + 0.012 * sin(p.x / W * (5.0 + 2.0 * ri) + float(i) * 2.1);
-        float th = 0.0045 + 0.0035 * float(i);
-        float xn = p.x / (W * 0.28) + float(i) * 3.1 + dg * 0.25;
-        float brk = smoothstep(0.38, 0.62, vnoise(xn, 6910u + uint(i)));
-        streaks += (1.0 - smoothstep(th * 0.4, th, abs(p.y / H - yc))) * brk * (0.7 + 0.3 * ri);
+        float th = 0.016 + 0.008 * float(i);
+        float xn = p.x / (W * 0.55) + float(i) * 3.1 + dg * 0.25;
+        float brk = smoothstep(0.30, 0.65, vnoise(xn, 6910u + uint(i)));
+        streaks += (1.0 - smoothstep(th * 0.15, th, abs(p.y / H - yc))) * brk * (0.7 + 0.3 * ri);
     }
     float pu = smoothstep(0.25, 0.65, dg) * (1.0 - smoothstep(0.80, 1.0, dg));
-    acc += float3(0.62, 0.40, 0.88) * (DAWN_BRIGHTNESS * k * 1.5 * saturate(streaks) * pu * (0.6 + 0.4 * side));
+    acc += float3(0.62, 0.40, 0.88) * (DAWN_BRIGHTNESS * k * 0.75 * saturate(streaks) * pu * (0.6 + 0.4 * side));
     return acc;
 }
 
@@ -2012,7 +2016,7 @@ dolphins(float2 g, float gh, float W, float U, uint ts, float fr, float act, uin
     int n = 3 + int(floor(3.0 * rnd(e.h, 6u)));
     const float P = 2.3;      // seconds from one leap to the next
     const float A = 26.0;     // how far one leap carries it, in scene pixels
-    float3 body = float3(0.09, 0.12, 0.18);
+    float3 body = float3(0.20, 0.26, 0.38);
     float3 mist = lerp(float3(0.75, 0.85, 1.00), moon_colour(), 0.35 * saturate(g_whale_moon));
     float3 acc = float3(0.0);
     for (int i = 0; i < 5; i++) {
@@ -2026,7 +2030,7 @@ dolphins(float2 g, float gh, float W, float U, uint ts, float fr, float act, uin
         float u = (lt - c * P) / P;
         float wy = gh - 1.0 - (4.0 + floor(9.0 * rnd(hi, 1u)));        // the waterline of this one
         float xs = wgx - dir * 40.0 + (rnd(hi, 2u) - 0.5) * 14.0 + dir * A * c;
-        float hmax = 7.0 + 4.0 * rnd(hi, 3u);
+        float hmax = 9.0 + 5.0 * rnd(hi, 3u);
         float xe = xs + dir * A * 0.9;
         float lit = g_whale_moon * (0.75 + 0.25 * clamp((g_moon_gx - g.x) * dir / 40.0, -1.0, 1.0));
         // In the air for the first 45 % of the time, then under the water again.
@@ -2035,26 +2039,26 @@ dolphins(float2 g, float gh, float W, float U, uint ts, float fr, float act, uin
             float2 pos = float2(xs + dir * A * 0.9 * s, wy + hmax * 4.0 * s * (1.0 - s));
             float2 vel = float2(dir * A * 0.9, hmax * 4.0 * (1.0 - 2.0 * s));
             float2 nrm = normalize(vel);
-            float2 head = pos + nrm * 4.5;
-            float2 tail = pos - nrm * 4.5;
+            float2 head = pos + nrm * 6.5;
+            float2 tail = pos - nrm * 6.5;
             float2 ab = head - tail;
             float sa = saturate(dot(g - tail, ab) / dot(ab, ab));
             float dd = length(g - (tail + ab * sa));
-            float radius = 0.55 + 1.35 * sqrt(sin(3.14159265 * sa));
-            if (g.y > wy && dd < radius) acc += body + moon_colour() * (lit * 0.7 * smoothstep(radius - 1.0, radius - 0.2, dd));
+            float radius = 0.8 + 1.9 * sqrt(sin(3.14159265 * sa));
+            if (g.y > wy && dd < radius) acc += body + moon_colour() * (lit * 0.9 * smoothstep(radius - 1.0, radius - 0.2, dd));
         }
         // Spray where it leaves the water and where it comes back in, and a ring that spreads.
         for (int k = 0; k < 2; k++) {
             float tsx = k == 0 ? u * P : (u - 0.45) * P;
             float cx = k == 0 ? xs : xe;
             if (tsx <= 0.0 || tsx > 1.6) continue;
-            float hmx = 4.5 * (1.0 - exp(-tsx * 5.0));
-            float wdt = 1.5 + 3.5 * tsx;
+            float hmx = 6.0 * (1.0 - exp(-tsx * 5.0));
+            float wdt = 2.0 + 4.5 * tsx;
             float fade = 1.0 - smoothstep(0.5, 1.4, tsx);
             float px = g.x - cx;
             if (g.y >= wy && abs(px) <= wdt && g.y - wy <= hmx * (1.0 - (px / wdt) * (px / wdt))) {
                 uint hm = hash3(uint(int(g.x) + 4096), uint(int(g.y) + 4096), tq + 8400u + uint(k));
-                if (rnd(hm, 0u) < 0.5 * fade) acc += mist * (0.8 * fade);
+                if (rnd(hm, 0u) < 0.55 * fade) acc += mist * (1.0 * fade);
             }
             if (k == 1 || tsx < 0.8) {
                 float rx = 2.0 + 7.0 * tsx;
@@ -2063,7 +2067,7 @@ dolphins(float2 g, float gh, float W, float U, uint ts, float fr, float act, uin
                 float ey = (g.y - wy) / ry;
                 float ring = ex * ex + ey * ey;
                 uint hm = hash3(uint(int(g.x) + 4096), uint(int(g.y) + 4096), tq + 8500u);
-                if (g.y <= wy && abs(ring - 1.0) < 0.15 && rnd(hm, 0u) < 0.8) acc += float3(0.50, 0.65, 0.95) * (0.40 * (1.0 - tsx / 1.6));
+                if (g.y <= wy && abs(ring - 1.0) < 0.15 && rnd(hm, 0u) < 0.8) acc += float3(0.50, 0.65, 0.95) * (0.60 * (1.0 - tsx / 1.6));
             }
         }
     }
