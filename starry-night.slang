@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-14 a   (the moon sets on the ridge and glides; the camp turns in for the night; windows go out late)
+// Revision: 2026-12-14 c   (no ships at sea; the whale is silvered by the moon; wind on the water)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -56,7 +56,7 @@ static const int SEASON = 0;
 // every round (the order is in SCENE_ORDER). Or fix one by its number:
 //   0 = City         : a skyline of lit windows
 //   1 = Countryside  : low hills, farmhouse windows, a small train, a stream of stars
-//   2 = Sea          : the stars and the moon in the water, a far shore, a lighthouse, ships, a whale
+//   2 = Sea          : the stars and the moon in the water, a far shore, a lighthouse, a whale and the wind
 //   3 = Mountains    : jagged ridges, a camp with a fire, tents and a few people
 //   4 = Highway      : a far skyline and an elevated road with headlights and street lamps
 static const int SCENE = -1;
@@ -64,6 +64,8 @@ static const int SCENE_ORDER[5] = { 0, 2, 1, 3, 4 };
 
 // The scene being shown now. It is worked out once per pixel at the start of scene().
 static int g_scene = 0;
+static float g_whale_moon = 0.0;  // how brightly the moon lights things at sea (0 = not at all)
+static float g_moon_gx = 0.0;     // where the moon is, in scene pixels from the left
 static float g_round_ph = 0.35;   // how far the round has got (0..1), for things that go out late in the night
 // The light of the moon and the dawn, kept apart so that it can be
 // shaded near text; see the end of fragment_main.
@@ -214,11 +216,9 @@ static const float METEOR_INTERVAL = 0.9;
 // mountain scenes will turn them on.
 static const bool FIREFLIES_IN_CITY = false;
 static const float FIREFLY_Y_MAX = 0.20;
-// The sea scene: where the horizon is (fraction of the window height), how often a ship passes.
+// The sea scene: where the horizon is (fraction of the window height).
 static const float SEA_HORIZON = 0.26;
 static const float MOON_PATH_BRIGHTNESS = 0.60;   // the moon's path on the water: 1 = as bright as the moon
-static const uint SHIP_SLOT = 150u;
-static const float SHIP_CHANCE = 0.70;
 // A whale: about once every 20 minutes, and one visit in WHALE_JUMP_CHANCE leaps.
 static const uint WHALE_SLOT = 600u;
 static const float WHALE_CHANCE = 0.50;
@@ -1880,6 +1880,9 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
     float3 body = float3(0.11, 0.15, 0.22);
     float3 mist = float3(0.75, 0.85, 1.00);
     float3 acc = float3(0.0);
+    // How much of the moon's light reaches it: more on the side that faces the moon.
+    float whale_lit = g_whale_moon * (0.75 + 0.25 * clamp((g_moon_gx - g.x) * dir / 40.0, -1.0, 1.0));
+    mist = lerp(mist, moon_colour(), 0.35 * saturate(g_whale_moon));
 
     // Surfacing: every 11 s it comes up, blows and goes down again.
     float T = 11.0;
@@ -1892,7 +1895,14 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
             float vis = smoothstep(0.0, 1.2, tc) * (1.0 - smoothstep(4.0, 5.2, tc));
             // The back, a low arc, with a small fin far behind it.
             float hb = floor(3.0 * sqrt(max(0.0, 1.0 - (ax / 8.0) * (ax / 8.0))) * vis + 0.5);
-            if (abs(ax) <= 8.0 && rel >= 1.0 && rel <= hb) acc += body * (rel == hb ? 1.5 : 1.0);
+            if (abs(ax) <= 8.0 && rel >= 1.0 && rel <= hb) {
+                acc += body * (rel == hb ? 1.5 : 1.0);
+                // The moon silvers the wet back: a thin rim along the top, and a few glints.
+                if (rel == hb) {
+                    uint hg = hash3(uint(int(dx) + 4096), uint(c), tq / 3u + 7800u);
+                    acc += moon_colour() * (whale_lit * (0.30 + 0.45 * step(0.7, rnd(hg, 0u))));
+                }
+            }
             float hf = floor(2.0 * vis * smoothstep(0.8, 1.8, tc) + 0.5);
             if (ax >= -12.0 && ax <= -9.0 && rel >= 1.0 && rel <= hf) acc += body;
             // The spout: thin, straight and tall, then it thins out to mist.
@@ -1904,14 +1914,14 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
                 float ox = ax - 5.0;
                 if (rel >= 2.0 && rel <= hs && abs(ox) <= spread) {
                     uint hm = hash3(uint(int(g.x) + 4096), uint(int(g.y) + 4096), tq + 7400u);
-                    if (rnd(hm, 0u) < 0.8 * fade) acc += mist * (0.55 * fade * (1.0 - 0.3 * rel / 11.0));
+                    if (rnd(hm, 0u) < 0.8 * fade) acc += mist * ((0.55 + 0.6 * saturate(g_whale_moon)) * fade * (1.0 - 0.3 * rel / 11.0));
                 }
             }
             // At the end of the last time up, the flukes lift and slide under.
             if (c == ncyc - 1.0 && tc >= 5.0) {
                 float fl = floor(3.5 * sin(3.14159265 * saturate((tc - 5.0) / 2.5)));
                 float af = abs(ax + 16.0);
-                if (rel >= 1.0 && rel <= fl && af >= 1.5 && af <= 5.0) acc += body * 1.2;
+                if (rel >= 1.0 && rel <= fl && af >= 1.5 && af <= 5.0) acc += body * 1.2 + moon_colour() * (whale_lit * (rel == fl ? 0.7 : 0.0));
             }
         }
     }
@@ -1933,7 +1943,7 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
             float s = saturate(dot(q - tail, ab) / dot(ab, ab));
             float dd = length(q - (tail + ab * s));
             float radius = 0.8 + 3.2 * sqrt(sin(3.14159265 * s));
-            if (tj >= 0.0 && tj <= jlen && rel >= 1.0 && dd < radius) acc += body * 1.4;
+            if (tj >= 0.0 && tj <= jlen && rel >= 1.0 && dd < radius) acc += body * 1.4 + moon_colour() * (whale_lit * 0.6 * smoothstep(radius - 1.2, radius - 0.2, dd));
 
             // Spray where it leaves the water, and a big splash where it comes down.
             for (int k = 0; k < 2; k++) {
@@ -1977,7 +1987,7 @@ sky_show(float2 p, float U, float W, float H, uint ts, float fr) {
 }
 
 // Below the horizon: the water, the stars and the moon in it, the lights of the far shore,
-// the lighthouse lamp and the ships.
+// the lighthouse lamp, the wind on the water and the whale.
 float3
 sea_water(float2 p, float U, float W, float H, uint ts, float fr,
           float sg, float bg, float beacon_on, float act, float2 mc, float mstr, float sdim,
@@ -2003,6 +2013,21 @@ sea_water(float2 p, float U, float W, float H, uint ts, float fr,
         uint hw = hash3(uint(int(sx) + 4096), uint(int(g.y) + 4096), tq / 2u + 5400u);
         float dens = 0.020 * (1.0 + d / 12.0) * (1.0 + 3.0 * flashn);
         if (rnd(hw, 0u) < dens * sg) acc += float3(0.45, 0.60, 0.95) * ((0.10 + 0.15 * rnd(hw, 1u)) * (1.0 + 5.0 * flashn));
+    }
+
+    // The wind: gusts drift over the water, and inside them short pale dashes run downwind.
+    {
+        float tw = float(ts % 3600u) + fr;
+        float gust = smoothstep(0.55, 0.85, vnoise(g.x / 45.0 - tw * 0.10, 6300u + uint(max(d, 0.0) / 6.0)));
+        gust *= 0.5 + 0.5 * vnoise(tw * 0.05, 6301u);
+        if (gust > 0.0) {
+            uint hr = hash2(uint(int(g.y) + 4096), 6302u);
+            float xr = g.x - floor(tw * (5.0 + 5.0 * rnd(hr, 0u)));
+            float seg = floor(xr / 5.0);
+            uint hs = hash3(uint(int(seg) + 4096), uint(int(g.y) + 4096), 6303u);
+            if (rnd(hs, 0u) < 0.30 && frac(xr / 5.0) < 0.8)
+                acc += float3(0.50, 0.65, 0.95) * ((0.06 + 0.05 * rnd(hs, 1u)) * (1.0 + d / 20.0) * gust * sg);
+        }
     }
 
     // The stars in the water. Each reflection is a short vertical streak and wobbles
@@ -2063,29 +2088,6 @@ sea_water(float2 p, float U, float W, float H, uint ts, float fr,
 
     if (SHOW_WHALE) acc += whale(g, gh, W, U, ts, fr, act, tq);
 
-    // A ship passing: a red and a green light, a white one above them, and their reflections.
-    Event e = make_event(ts, fr, SHIP_SLOT, SHIP_CHANCE, 70.0, 40.0, 6262u);
-    if (e.active) {
-        float u = e.lt / e.dur;
-        bool left = rnd(e.h, 3u) < 0.5;
-        float sgx = floor(lerp(-0.05 * W, 1.05 * W, left ? 1.0 - u : u) / U);
-        float srow = gh - 1.0 - (3.0 + floor(7.0 * rnd(e.h, 4u)));   // the row of its deck lights
-        float env = event_env(e, 4.0) * act;
-        float dy = g.y - srow;
-        float dx = g.x - sgx;
-        float3 c = float3(0.0);
-        if (dy == 0.0 && dx == -3.0) c = float3(1.00, 0.12, 0.10);
-        if (dy == 0.0 && dx == 3.0) c = float3(0.10, 1.00, 0.30);
-        if (dy == 2.0 && dx == 0.0) c = float3(1.00, 1.00, 0.90);
-        if (dy == 0.0 && abs(dx) <= 1.0) c = float3(0.90, 0.70, 0.30) * 0.5;
-        acc += c * env;
-        if (dy < 0.0 && dy > -9.0 && (dx == -3.0 || dx == 0.0 || dx == 3.0)) {
-            float3 rc = dx < 0.0 ? float3(1.00, 0.12, 0.10) : (dx > 0.0 ? float3(0.10, 1.00, 0.30) : float3(1.00, 1.00, 0.90));
-            float fade = 1.0 + dy / 9.0;
-            uint hr = hash3(uint(int(dx) + 64), uint(int(dy) + 64), tq + 8800u);
-            if (rnd(hr, 0u) < 0.7 * fade) acc += rc * (0.7 * fade * env);
-        }
-    }
     return acc;
 }
 
@@ -2660,6 +2662,18 @@ mt_person_bit(int row, int col) {
     return col >= 0 && col < 7 && ((m >> uint(6 - col)) & 1u) != 0u;
 }
 
+// A standing person as 5 by 10 cells, seen against the dawn, which is on the left. Three
+// poses: standing, stretching with both arms up, one hand raised to the light. bit 4 is the leftmost column.
+static const uint MT_STAND[30] = {
+    0x0Eu, 0x0Eu, 0x1Fu, 0x1Fu, 0x0Eu, 0x0Eu, 0x0Eu, 0x0Au, 0x0Au, 0x0Au,
+    0x11u, 0x15u, 0x0Eu, 0x1Fu, 0x0Eu, 0x0Eu, 0x0Eu, 0x0Au, 0x0Au, 0x0Au,
+    0x10u, 0x1Eu, 0x1Eu, 0x1Fu, 0x0Eu, 0x0Eu, 0x0Eu, 0x0Au, 0x0Au, 0x0Au };
+
+bool
+mt_stand_bit(int pose, int row, int col) {
+    return col >= 0 && col < 5 && row >= 0 && row < 10 && ((MT_STAND[pose * 10 + row] >> uint(4 - col)) & 1u) != 0u;
+}
+
 float3
 mountain(float2 p, float U, float W, float H, uint ts, float fr, float cg, float sg, float act,
          uint round_n, float moon_x, float moon_str, float rain, out bool covered, out float sky_h) {
@@ -2794,19 +2808,35 @@ mountain(float2 p, float U, float W, float H, uint ts, float fr, float cg, float
             }
         }
 
-        // The people, sitting on the ground and facing the fire, lit by it.
+        // The people, sitting on the ground and facing the fire, lit by it. At dawn they come out,
+        // sit up for a moment, then stand and watch the sky, each now and then changing how they stand.
         float offs[5] = { -9.0, 9.0, -16.0, 16.0, 23.0 };
+        float dg = saturate((g_round_ph - FADE_START) / (1.0 - FADE_START));
+        float rim = 0.10 * smoothstep(0.0, 0.3, dg);
         for (int k = 0; k < 5; k++) {
             if (float(k) >= n) break;
             float o = offs[k];
             bool left = o < 0.0;
-            float lx = g.x - (camp_x + o - 3.0);
-            int col = left ? int(floor(lx)) : 6 - int(floor(lx));
-            int row = int(floor(camp_y + 4.0 - g.y));
-            // Out by the fire until bedtime, back by it when the dawn comes.
-            float here = max(1.0 - smoothstep(sleep_at[k], sleep_at[k] + 0.012, g_round_ph), smoothstep(up_at[k], up_at[k] + 0.012, g_round_ph));
-            if (here > 0.0 && lx >= 0.0 && lx < 7.0 && row >= 0 && row < 5 && mt_person_bit(row, col))
-                acc += float3(1.0, 0.55, 0.25) * ((row < 2 ? 0.32 : 0.24) * fi * here * (0.35 + 0.65 * fl) * (0.6 + 0.4 * flick));
+            float awake = smoothstep(up_at[k], up_at[k] + 0.012, g_round_ph);
+            float before = 1.0 - smoothstep(sleep_at[k], sleep_at[k] + 0.012, g_round_ph);
+            float up = smoothstep(up_at[k] + 0.014, up_at[k] + 0.018, g_round_ph);
+            float seated = max(before, awake * (1.0 - up));
+            if (seated > 0.0) {
+                float lx = g.x - (camp_x + o - 3.0);
+                int col = left ? int(floor(lx)) : 6 - int(floor(lx));
+                int row = int(floor(camp_y + 4.0 - g.y));
+                if (lx >= 0.0 && lx < 7.0 && row >= 0 && row < 5 && mt_person_bit(row, col))
+                    acc += float3(1.0, 0.55, 0.25) * ((row < 2 ? 0.32 : 0.24) * fi * seated * (0.35 + 0.65 * fl) * (0.6 + 0.4 * flick));
+            }
+            if (awake * up > 0.0) {
+                float lx = g.x - (camp_x + o - 2.0);
+                int row = int(floor(camp_y + 9.0 - g.y));
+                uint hp = hash3(uint(k), uint(floor(tm / 10.0 + 3.7 * float(k))), round_n);
+                float r = rnd(hp, 0u);
+                int pose = r < 0.55 ? 0 : (r < 0.80 ? 1 : 2);
+                if (lx >= 0.0 && lx < 5.0 && mt_stand_bit(pose, row, int(floor(lx))))
+                    acc += (float3(1.0, 0.55, 0.25) * (0.10 * fs * flick) + float3(1.0, 0.62, 0.40) * rim) * (fi * awake * up * (row < 2 ? 1.3 : 1.0));
+            }
         }
     }
     return acc;
@@ -2902,6 +2932,8 @@ scene(float2 p, float2 vp, uint ts, float fr,
     if (g_scene == 2) {
         // The sea: below the horizon there is water, above it the sky.
         float hy = sea_horizon(vp.y, U);
+        g_whale_moon = moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(hy - moon_R * U, hy + 2.0 * moon_R * U, moon_c.y);
+        g_moon_gx = moon_c.x / U;
         if (p.y < hy) {
             float mstr = moon_vis * (0.3 + 0.7 * moon_ph) * smoothstep(hy - moon_R * U, hy + 2.0 * moon_R * U, moon_c.y);
             fx += sea_water(p, U, vp.x, vp.y, ts, fr, min(sgrowth, 1.0), bgrowth, beacon_on, act_gate,
