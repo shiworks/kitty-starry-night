@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-14 h   (the palette colours every scene; Neon becomes Cyber; Windows uses the 95/98 colours)
+// Revision: 2026-12-14 i   (the dolphins bend along their leap; the palette colours every scene; Neon becomes Cyber)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -2073,24 +2073,35 @@ dolphins(float2 g, float gh, float W, float U, uint ts, float fr, float act, uin
         float hmax = 9.0 + 5.0 * rnd(hi, 3u);
         float xe = xs + dir * A * 0.9;
         float lit = g_whale_moon * (0.75 + 0.25 * clamp((g_moon_gx - g.x) * dir / 40.0, -1.0, 1.0));
-        // In the air for the first 45 % of the time, then under the water again.
-        if (u < 0.45) {
-            float s = u / 0.45;
-            float2 pos = float2(xs + dir * A * 0.9 * s, wy + hmax * 4.0 * s * (1.0 - s));
-            float2 vel = float2(dir * A * 0.9, hmax * 4.0 * (1.0 - 2.0 * s));
-            float2 nrm = normalize(vel);
-            float2 head = pos + nrm * 7.5;
-            float2 tail = pos - nrm * 7.5;
-            float2 ab = head - tail;
-            float sa = saturate(dot(g - tail, ab) / dot(ab, ab));
-            float dd = length(g - (tail + ab * sa));
-            // Slim: a long, tapering body, a small dorsal fin and a flared tail.
-            float radius = 0.45 + 1.05 * pow(sin(3.14159265 * saturate(sa * 0.95 + 0.05)), 0.8);
-            float2 cl = tail + ab * sa;
-            float2 prp = float2(-nrm.y, nrm.x) * (nrm.x >= 0.0 ? 1.0 : -1.0);
-            if (dot(g - cl, prp) > 0.0) radius += 1.3 * saturate(1.0 - abs(sa - 0.42) / 0.07);
-            radius = max(radius, sa < 0.10 ? 1.5 * (1.0 - sa / 0.10) * smoothstep(0.0, 0.03, sa + 0.0) + 0.3 : 0.0);
-            if (g.y > wy && dd < radius) acc += body + moon_colour() * (lit * 0.9 * smoothstep(radius - 1.0, radius - 0.2, dd));
+        // In the air for the first part of the time, then under the water again. The body follows
+        // the same curved path as the head, so it bends along the arc: head up on the way out,
+        // head down on the way in, the tail trailing behind in the same curve.
+        const float BODY = 0.33;                 // the body's length, as a share of the leap
+        float sh = u / 0.45;                     // where the head is on the arc (0 = leaves the water, 1 = back in)
+        if (sh < 1.0 + BODY && abs(g.x - (xs + dir * A * 0.45)) < 40.0 && g.y > wy && g.y < wy + hmax + 6.0) {
+            float best = 1.0e9;
+            float bsa = 0.0;
+            float2 bprp = float2(0.0, 1.0);
+            float bdd = 0.0;
+            for (int j = 0; j < 8; j++) {
+                float s0 = sh - BODY * float(j) / 8.0;
+                float s1 = sh - BODY * float(j + 1) / 8.0;
+                float2 p0 = float2(xs + dir * A * 0.9 * s0, wy + hmax * 4.0 * s0 * (1.0 - s0));
+                float2 p1 = float2(xs + dir * A * 0.9 * s1, wy + hmax * 4.0 * s1 * (1.0 - s1));
+                float2 ab = p0 - p1;
+                float tt2 = saturate(dot(g - p1, ab) / max(dot(ab, ab), 1.0e-4));
+                float dd = length(g - (p1 + ab * tt2));
+                float sa = (float(7 - j) + tt2) / 8.0;
+                // Slim: a long, tapering body, a small dorsal fin and a flared tail.
+                float radius = 0.45 + 1.05 * pow(sin(3.14159265 * saturate(sa * 0.95 + 0.05)), 0.8);
+                float2 nrm = normalize(ab);
+                float2 prp = float2(-nrm.y, nrm.x) * (nrm.x >= 0.0 ? 1.0 : -1.0);
+                if (dot(g - (p1 + ab * tt2), prp) > 0.0) radius += 1.3 * saturate(1.0 - abs(sa - 0.42) / 0.07);
+                radius = max(radius, sa < 0.10 ? 1.5 * (1.0 - sa / 0.10) * smoothstep(0.0, 0.03, sa) + 0.3 : 0.0);
+                float margin = dd - radius;
+                if (margin < best) { best = margin; bdd = dd; bsa = radius; }
+            }
+            if (best < 0.0) acc += body + moon_colour() * (lit * 0.9 * smoothstep(-1.0, -0.2, best));
         }
         // Spray where it leaves the water and where it comes back in, and a ring that spreads.
         for (int k = 0; k < 2; k++) {
