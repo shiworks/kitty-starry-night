@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-15 a   (a slimmer whale with long flippers; a bigger witch and vampire; Santa on Dec 20-25 only)
+// Revision: 2026-12-15 b   (a slimmer whale with long flippers; a bigger witch and vampire; Santa on Dec 20-25 only; the police car follows the round)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -2631,22 +2631,30 @@ highway(float2 p, float U, float W, float H, uint ts, float fr, float bg, float 
         acc += hw_stream(g, HW_ROW_NEAR, HW_SPEED_TRUCK * 1.2, 1.0, 9.7, 0.5, HW_BUS_LEN * 1.1, 2, HW_BUS_CHANCE, t, rain, lit);
 
         // The police car: very rarely, fast in the right-hand fast lane, with its flashers.
-        Event e_pol = make_event(ts, fr, 300u, 0.10, 14.0, 0.0, 6161u);
+        // It drives all the way across, whatever the width of the window (the speed is fixed).
+        Event e_pol = make_event(ts, fr, 300u, 0.10, (W / U + 40.0) / HW_POLICE_SPEED, 0.0, 6161u);
         if (e_pol.active) {
-            float ev = event_env(e_pol, 1.0);
-            float cx = e_pol.lt * HW_POLICE_SPEED - 20.0;
+            // Like everything else on the road it goes with the round: it is not there in the dark
+            // opening, and it goes out with the road lights at the end.
+            float ev = event_env(e_pol, 1.0) * act * lit;
+            // The same length as the other cars (12 cells): the tail lamp at the back, the
+            // headlamp at the front, a faint line of light between them, and the light bar on the roof.
+            float cx = e_pol.lt * HW_POLICE_SPEED - 20.0;   // the back of the car
             float dxp = g.x - cx;
             float dyp = g.y - (HW_ROW_FASTR + 2.0);
             bool phase_a = frac(e_pol.lt * 4.0) < 0.5;
             float3 ca = phase_a ? float3(1.0, 0.08, 0.05) : float3(0.1, 0.25, 1.0);
             float3 cb = phase_a ? float3(0.1, 0.25, 1.0) : float3(1.0, 0.08, 0.05);
-            float da = length(float2(dxp - 1.0, dyp));
-            float db = length(float2(dxp - 4.0, dyp));
+            float da = length(float2(dxp - 4.0, dyp));
+            float db = length(float2(dxp - 8.0, dyp));
             acc += ca * ((1.0 - smoothstep(0.6, 6.0, da)) * 1.2) * ev;
             acc += cb * ((1.0 - smoothstep(0.6, 6.0, db)) * 0.8) * ev;
-            // Its headlights.
-            float dh = length(float2(dxp - 8.0, g.y - HW_ROW_FASTR));
-            acc += float3(1.0, 0.92, 0.7) * ((1.0 - smoothstep(0.5, 2.5, dh)) * ev);
+            float dh = length(float2(dxp - 12.0, g.y - HW_ROW_FASTR));
+            acc += float3(1.0, 0.92, 0.7) * ((1.0 - smoothstep(0.5, 2.5, dh)) + 0.45 * exp(-dh / 3.0)) * ev;
+            float dtp = length(float2(dxp, g.y - HW_ROW_FASTR));
+            acc += float3(1.0, 0.10, 0.06) * ((1.0 - smoothstep(0.5, 1.4, dtp)) + 0.40 * exp(-dtp / 2.4)) * ev;
+            if (dxp > 1.5 && dxp < 10.5 && abs(g.y - (HW_ROW_FASTR + 1.0)) < 0.5)
+                acc += float3(0.9, 0.9, 1.0) * (0.14 * step(frac(dxp / 2.0), 0.6)) * ev;
         }
     }
 
