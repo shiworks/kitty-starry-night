@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-14 e   (dolphins are easier to see; the dawn is broader and softer)
+// Revision: 2026-12-14 f   (slimmer dolphins; the dawn layers are lighter and misty)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1022,20 +1022,24 @@ dawn_glow(float2 p, float W, float H, float k, float dg) {
     float white = exp(-yh / 0.11) * (1.0 - smoothstep(0.20, 0.60, dg)) * smoothstep(-0.05, 0.12, dg + 0.25);
     acc += float3(0.80, 0.90, 1.00) * (DAWN_BRIGHTNESS * k * 0.55 * white * side);
     // A broad, soft band of violet above the warm colours, as in a real dawn.
-    float vb = (yh - 0.20) / 0.14;
+    float vb = (yh - 0.21) / 0.18;
     float pband = exp(-vb * vb) * smoothstep(0.15, 0.6, dg) * (1.0 - smoothstep(0.8, 1.0, dg));
-    acc += float3(0.50, 0.32, 0.80) * (DAWN_BRIGHTNESS * k * 0.55 * pband * side);
+    acc += float3(0.50, 0.34, 0.78) * (DAWN_BRIGHTNESS * k * 0.40 * pband * side);
+    // A pale yellow layer between the white and the orange.
+    float yb = (yh - 0.06) / 0.07;
+    float yband = exp(-yb * yb) * smoothstep(0.05, 0.4, dg) * (1.0 - smoothstep(0.7, 1.0, dg));
+    acc += float3(1.0, 0.86, 0.50) * (DAWN_BRIGHTNESS * k * 0.40 * yband * side);
     float streaks = 0.0;
     for (int i = 0; i < 4; i++) {
         float ri = rnd(hash2(g_round_n, 6900u + uint(i)));
         float yc = hz + 0.07 + 0.075 * float(i) + 0.02 * ri + 0.012 * sin(p.x / W * (5.0 + 2.0 * ri) + float(i) * 2.1);
-        float th = 0.016 + 0.008 * float(i);
+        float th = 0.04 + 0.012 * float(i);
         float xn = p.x / (W * 0.55) + float(i) * 3.1 + dg * 0.25;
         float brk = smoothstep(0.30, 0.65, vnoise(xn, 6910u + uint(i)));
-        streaks += (1.0 - smoothstep(th * 0.15, th, abs(p.y / H - yc))) * brk * (0.7 + 0.3 * ri);
+        streaks += exp(-pow((p.y / H - yc) / th, 2.0)) * brk * (0.7 + 0.3 * ri);
     }
     float pu = smoothstep(0.25, 0.65, dg) * (1.0 - smoothstep(0.80, 1.0, dg));
-    acc += float3(0.62, 0.40, 0.88) * (DAWN_BRIGHTNESS * k * 0.75 * saturate(streaks) * pu * (0.6 + 0.4 * side));
+    acc += float3(0.62, 0.40, 0.88) * (DAWN_BRIGHTNESS * k * 0.28 * saturate(streaks) * pu * (0.6 + 0.4 * side));
     return acc;
 }
 
@@ -2039,12 +2043,17 @@ dolphins(float2 g, float gh, float W, float U, uint ts, float fr, float act, uin
             float2 pos = float2(xs + dir * A * 0.9 * s, wy + hmax * 4.0 * s * (1.0 - s));
             float2 vel = float2(dir * A * 0.9, hmax * 4.0 * (1.0 - 2.0 * s));
             float2 nrm = normalize(vel);
-            float2 head = pos + nrm * 6.5;
-            float2 tail = pos - nrm * 6.5;
+            float2 head = pos + nrm * 7.5;
+            float2 tail = pos - nrm * 7.5;
             float2 ab = head - tail;
             float sa = saturate(dot(g - tail, ab) / dot(ab, ab));
             float dd = length(g - (tail + ab * sa));
-            float radius = 0.8 + 1.9 * sqrt(sin(3.14159265 * sa));
+            // Slim: a long, tapering body, a small dorsal fin and a flared tail.
+            float radius = 0.45 + 1.05 * pow(sin(3.14159265 * saturate(sa * 0.95 + 0.05)), 0.8);
+            float2 cl = tail + ab * sa;
+            float2 prp = float2(-nrm.y, nrm.x) * (nrm.x >= 0.0 ? 1.0 : -1.0);
+            if (dot(g - cl, prp) > 0.0) radius += 1.3 * saturate(1.0 - abs(sa - 0.42) / 0.07);
+            radius = max(radius, sa < 0.10 ? 1.5 * (1.0 - sa / 0.10) * smoothstep(0.0, 0.03, sa + 0.0) + 0.3 : 0.0);
             if (g.y > wy && dd < radius) acc += body + moon_colour() * (lit * 0.9 * smoothstep(radius - 1.0, radius - 0.2, dd));
         }
         // Spray where it leaves the water and where it comes back in, and a ring that spreads.
