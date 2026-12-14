@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-14 g   (a quieter twilight dawn: dark blue, a thin peach band, a violet haze)
+// Revision: 2026-12-14 h   (the palette colours every scene; Neon becomes Cyber; Windows uses the 95/98 colours)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -34,10 +34,12 @@ static const float PIXEL_SCALE = 2.0;
 
 // Color palette, pick one by number (colors are linear RGB):
 //   0 = Original : cool white and pale blue
-//   1 = Windows  : blue stars and yellow windows, like the 2010 Windows revival
+//   1 = Windows  : Windows 95/98 colours: navy blue, teal, silver, white
 //   2 = Amber    : warm white stars, orange windows
 //   3 = Green    : phosphor green, like an old terminal
-//   4 = Neon     : violet stars, pink windows, cyan flasher
+//   4 = Cyber    : dark violet, magenta, cyan and ice blue
+// Every scene is coloured by the palette, not only the stars and windows: the light the shader
+// adds is regraded by how bright it is (see PALETTE_STRENGTH).
 static const int PALETTE = 0;
 
 // Season, pick one by number. Each one is a layer that is drawn on top of the
@@ -306,6 +308,45 @@ static const float3 STAR_TINT = STAR_PALETTE[PALETTE];
 static const float3 WINDOW_COLOR = WINDOW_PALETTE[PALETTE];
 static const float3 FLASHER_COLOR = FLASHER_PALETTE[PALETTE];
 static const float3 SHOOTING_STAR_COLOR = SHOOTING_PALETTE[PALETTE];
+
+// How far the whole picture is pushed onto the palette's colour ramp (0 = not at all, 1 = fully),
+// per palette. The Original palette is left as it is.
+static const float PALETTE_STRENGTH[5] = { 0.0, 0.80, 0.90, 0.90, 0.85 };
+// Seasonal moons (Valentine, Tsukimi, Halloween) keep their own colour and move only this share
+// of the way towards the palette.
+static const float PALETTE_SEASON_MOON = 0.5;
+
+// The colour ramp of the palette: t = 0 for the dimmest light, 1 for the brightest. The
+// result has its brightest channel at 1, so it can be scaled by the light's own brightness.
+float3
+palette_ramp(float t) {
+    if (PALETTE == 1) {   // Windows 95/98: navy-leaning blue, teal, silver, white
+        float3 a = float3(0.25, 0.35, 1.00);
+        float3 b = float3(0.10, 0.85, 0.85);
+        float3 c = float3(0.85, 0.85, 0.90);
+        float3 d = float3(1.00, 1.00, 1.00);
+        return t < 0.40 ? lerp(a, b, t / 0.40) : (t < 0.75 ? lerp(b, c, (t - 0.40) / 0.35) : lerp(c, d, (t - 0.75) / 0.25));
+    }
+    if (PALETTE == 2) return lerp(float3(1.00, 0.55, 0.10), float3(1.00, 0.88, 0.60), smoothstep(0.5, 1.0, t));
+    if (PALETTE == 3) return lerp(float3(0.20, 1.00, 0.35), float3(0.78, 1.00, 0.82), smoothstep(0.6, 1.0, t));
+    if (PALETTE == 4) {   // Cyber: violet, magenta, cyan, ice blue
+        float3 a = float3(0.55, 0.35, 1.00);
+        float3 b = float3(1.00, 0.18, 0.82);
+        float3 c = float3(0.02, 0.90, 1.00);
+        float3 d = float3(0.92, 0.98, 1.00);
+        return t < 0.35 ? lerp(a, b, t / 0.35) : (t < 0.70 ? lerp(b, c, (t - 0.35) / 0.35) : lerp(c, d, (t - 0.70) / 0.30));
+    }
+    return float3(1.0);
+}
+
+// Push some light onto the palette's ramp, keeping its brightness.
+float3
+palette_grade(float3 c, float s) {
+    if (PALETTE == 0 || s <= 0.0) return c;
+    float lum = dot(c, float3(0.30, 0.59, 0.11));
+    float3 g = palette_ramp(saturate(lum * 1.2)) * (lum * 1.1);
+    return lerp(c, g, s);
+}
 
 // Test speed-up (see TEST_RATE and TEST_ALWAYS above). With the normal settings
 // these functions return their input unchanged.
@@ -3189,7 +3230,9 @@ fragment_main(
         }
         mfx *= 1.0 - TEXT_SHADE_STRENGTH * saturate(text / n * TEXT_SHADE_GAIN);
     }
-    float3 add = (fx + mfx) * (BRIGHTNESS * mask * dim);
+    float ps = PALETTE_STRENGTH[PALETTE];
+    float pm = (SEASON == 3 || SEASON == 5 || SEASON == 7) ? ps * PALETTE_SEASON_MOON : ps;
+    float3 add = (palette_grade(fx, ps) + palette_grade(mfx, pm)) * (BRIGHTNESS * mask * dim);
     float3 rgb = color.rgb + add;
     // With a translucent window the background pixels are see-through, which
     // would make the dots see-through as well. Make lit pixels opaque.
