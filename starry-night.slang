@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-14 j   (Cyber: indigo with neon cyan and pink; Amber: a wider burnt-to-soft ramp; dolphins bend)
+// Revision: 2026-12-15 a   (a slimmer whale with long flippers; a bigger witch and vampire; Santa on Dec 20-25 only)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -128,10 +128,10 @@ static const float BUILDING_MAX = 0.30;
 // right over the buildings. The others fly just above the roofs.
 static const float SANTA_Y_MIN   = 0.22;
 static const float SANTA_Y_MAX   = 0.40;
-static const float WITCH_Y_MIN   = 0.33;
-static const float WITCH_Y_MAX   = 0.50;
-static const float VAMPIRE_Y_MIN = 0.34;
-static const float VAMPIRE_Y_MAX = 0.52;
+static const float WITCH_Y_MIN   = 0.36;
+static const float WITCH_Y_MAX   = 0.52;
+static const float VAMPIRE_Y_MIN = 0.36;
+static const float VAMPIRE_Y_MAX = 0.54;
 static const float BAT_Y_MIN     = 0.34;
 static const float BAT_Y_MAX     = 0.70;
 // One of the tallest buildings in the back row carries a blinking red light.
@@ -1662,23 +1662,128 @@ sakura_branches(float2 p, float U, float W, float H, uint ts, float fr, float vi
     return acc * vis;
 }
 
-// Halloween sprites. 1 = purple cloak and hat, 2 = warm parts and broom.
-static const uint WITCH_P[11] = {
-    0x00010000u, 0x00030000u, 0x00070000u, 0x000f8000u, 0x003fe000u, 0x00000000u,
-    0x00048000u, 0x000fc000u, 0x000fc000u, 0x00000000u, 0x00000000u };
-static const uint WITCH_W[11] = {
-    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00070000u,
-    0x00030000u, 0x00000000u, 0x60000000u, 0xffffff00u, 0x60090000u };
-// A vampire with his cape spread: cape, face, eyes.
-static const uint VAMP_CAPE[11] = {
-    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x4c640000u,
-    0xefee0000u, 0xfffe0000u, 0xdff60000u, 0x8fe20000u, 0x0c600000u };
-static const uint VAMP_FACE[11] = {
-    0x07c00000u, 0x0fe00000u, 0x0ba00000u, 0x0fe00000u, 0x07c00000u, 0x03800000u,
-    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u };
-static const uint VAMP_EYES[11] = {
-    0x00000000u, 0x00000000u, 0x04400000u, 0x00000000u, 0x00000000u, 0x00000000u,
-    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u };
+// Halloween figures, drawn from shapes instead of bitmaps so that they can be big and can bend and
+// sway. Every shape is a tapered capsule; the figure is the union of them. The shader only adds
+// light, so a dark figure shows as a dim violet fill with a brighter rim; and where it passes in
+// front of the moon the moon's light is taken away, leaving a black silhouette (see g_sil).
+static float g_sil = 0.0;
+
+float
+cap(float2 q, float2 a, float2 b, float ra, float rb) {
+    float2 pa = q - a;
+    float2 ba = b - a;
+    float h = saturate(dot(pa, ba) / dot(ba, ba));
+    return length(pa - ba * h) - lerp(ra, rb, h);
+}
+
+float2
+rot2(float2 v, float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return float2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
+// The witch, about 42 cells long, facing right with the broom's middle at the origin.
+// q is in cells from there (already mirrored and tilted). Returns the signed distance
+// of the figure; col gets the colour that goes with the nearest part.
+float
+witch_shape(float2 q, float wave, float tt, out float3 col) {
+    float3 violet = float3(0.55, 0.32, 0.85);
+    float d = 1.0e9;
+    col = violet;
+    float dd;
+    // The broom: a long handle and a thick brush of straw trailing behind.
+    dd = cap(q, float2(-15.0, -1.0), float2(16.0, 2.0), 0.7, 0.6);
+    if (dd < d) { d = dd; col = float3(0.75, 0.45, 0.20); }
+    dd = cap(q, float2(-15.0, -1.0), float2(-28.0, -3.0 + wave), 0.9, 4.2);
+    if (dd < d) { d = dd; col = float3(1.00, 0.62, 0.25) * (0.55 + 0.25 * sin(q.y * 2.0 + q.x * 0.3)); }
+    // The skirt and cloak, streaming back.
+    dd = cap(q, float2(3.0, 4.5), float2(-14.0, 2.0 + 0.6 * wave), 5.0, 1.2);
+    if (dd < d) { d = dd; col = violet; }
+    // The body leaning forward, the arm to the broom, the leg and boot.
+    dd = cap(q, float2(3.0, 5.0), float2(5.0, 11.0), 3.5, 2.7);
+    if (dd < d) { d = dd; col = violet; }
+    dd = cap(q, float2(5.0, 9.5), float2(11.0, 3.5), 0.9, 0.7);
+    if (dd < d) { d = dd; col = violet; }
+    dd = cap(q, float2(2.0, 2.0), float2(4.0, -3.5), 1.0, 0.9);
+    if (dd < d) { d = dd; col = violet; }
+    // The head, with long hair flying behind.
+    dd = length(q - float2(6.0, 14.5)) - 2.3;
+    if (dd < d) { d = dd; col = float3(0.80, 0.62, 0.55); }
+    dd = cap(q, float2(4.0, 14.5), float2(-9.0, 11.5 + 0.8 * wave), 0.9, 0.3);
+    if (dd < d) { d = dd; col = violet * 0.9; }
+    dd = cap(q, float2(4.5, 13.0), float2(-6.0, 9.0 + 0.6 * wave), 0.8, 0.3);
+    if (dd < d) { d = dd; col = violet * 0.9; }
+    // The pointed hat, its tip curling back.
+    float2 hb = (q - float2(6.0, 16.3)) / float2(6.5, 1.0);
+    dd = (length(hb) - 1.0) * 1.0;
+    if (dd < d) { d = dd; col = violet; }
+    dd = cap(q, float2(5.0, 16.5), float2(-2.0, 23.0), 3.2, 0.5);
+    if (dd < d) { d = dd; col = violet; }
+    dd = cap(q, float2(-2.0, 23.0), float2(-8.0, 21.5), 0.5, 0.2);
+    if (dd < d) { d = dd; col = violet; }
+    // The lantern hanging from the front of the broom.
+    dd = cap(q, float2(16.0, 2.0), float2(16.0, -1.5), 0.2, 0.2);
+    if (dd < d) { d = dd; col = violet; }
+    dd = max(abs(q.x - 16.0) - 1.6, abs(q.y + 3.2) - 1.7);
+    if (dd < d) { d = dd; col = float3(1.00, 0.70, 0.30) * 1.1; }
+    return d;
+}
+
+// The vampire, about 41 cells long, flying to the right with his cape streaming out behind him.
+float
+vampire_shape(float2 q, float tt, out float3 col) {
+    float3 cloth = float3(0.35, 0.28, 0.55);
+    float d = 1.0e9;
+    col = cloth;
+    float dd;
+    // The cape: from the shoulders, back and wider, with a ragged, wing-like edge that ripples.
+    {
+        float hh = clamp(0.50 * (4.0 - q.x), 0.0, 8.5) * (1.0 - 0.45 * smoothstep(-12.0, -23.0, q.x)) * (1.0 + 0.10 * sin(q.x * 1.3 + tt * 2.0));
+        float cy = 1.5 - 0.10 * q.x;
+        float edge = -22.0 - 2.6 * abs(sin(q.y * 0.8 + tt * 2.0)) - 1.5 * sin(tt * 1.3 + q.y * 0.3);
+        float inside = max(abs(q.y - cy) - hh, max(q.x - 4.0, edge - q.x));
+        dd = inside;
+        if (dd < d) { d = dd; col = float3(0.62, 0.26, 0.90) * (0.65 + 0.25 * sin(q.y * 0.9 + tt)); }
+    }
+    // Body, legs trailing, the arms (one reaching forward) and the hands.
+    dd = cap(q, float2(-6.0, 0.0), float2(5.0, 2.0), 2.8, 3.0);
+    if (dd < d) { d = dd; col = cloth; }
+    dd = cap(q, float2(-6.0, -0.5), float2(-16.0, -5.0), 1.4, 1.0);
+    if (dd < d) { d = dd; col = cloth; }
+    dd = cap(q, float2(-6.0, -1.5), float2(-15.0, -8.0), 1.4, 1.0);
+    if (dd < d) { d = dd; col = cloth; }
+    dd = cap(q, float2(5.0, 1.0), float2(15.0, 3.5), 1.0, 0.7);
+    if (dd < d) { d = dd; col = cloth; }
+    dd = cap(q, float2(2.0, -1.0), float2(8.0, -4.5), 0.9, 0.7);
+    if (dd < d) { d = dd; col = cloth; }
+    dd = length(q - float2(16.5, 3.8)) - 1.2;
+    if (dd < d) { d = dd; col = float3(0.90, 0.88, 0.80); }
+    dd = length(q - float2(8.5, -4.8)) - 1.0;
+    if (dd < d) { d = dd; col = float3(0.90, 0.88, 0.80); }
+    // The head: pale face, a pointed nose, slicked-back hair.
+    dd = length(q - float2(9.0, 3.5)) - 2.6;
+    if (dd < d) { d = dd; col = float3(0.92, 0.92, 0.84); }
+    dd = length(q - float2(11.8, 3.2)) - 0.9;
+    if (dd < d) { d = dd; col = float3(0.92, 0.92, 0.84); }
+    dd = length(q - float2(8.0, 5.4)) - 2.4;
+    if (dd < d) { d = dd; col = cloth; }
+    dd = cap(q, float2(7.0, 6.0), float2(2.0, 5.0), 1.5, 0.5);
+    if (dd < d) { d = dd; col = cloth; }
+    return d;
+}
+
+// Small bright details of the vampire (eyes, fangs, shirt front, bow tie), on top of the shape.
+float3
+vampire_details(float2 q) {
+    float3 c = float3(0.0);
+    if (length(q - float2(10.2, 4.0)) < 0.8) c = float3(1.0, 0.05, 0.05);
+    if (abs(q.x - 11.2) < 0.5 && q.y > 1.4 && q.y < 2.6) c = float3(1.0, 1.0, 0.95);
+    if (q.x > 4.3 && q.x < 7.3 && q.y > -0.8 && q.y < 1.6) c = float3(0.85, 0.85, 0.80) * 0.8;
+    if (abs(q.x - 6.6) < 1.5 && abs(q.y - 1.4) < 0.8) c = float3(0.95, 0.10, 0.20);
+    return c;
+}
+
 // A bat with its wings up and down, 7 columns by 3 rows.
 static const uint BAT_UP[3] = { 0x82000000u, 0xd6000000u, 0x7c000000u };
 static const uint BAT_DOWN[3] = { 0x38000000u, 0xfe000000u, 0x82000000u };
@@ -1741,46 +1846,60 @@ halloween(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c,
         }
     }
 
-    // The witch.
+    // The witch: she sways over the sky in slow waves, the broom tipping with them.
     Event w = make_event(ts, fr, 120u, 0.6, 22.0, 8.0, 3101u);
     if (w.active) {
         float u = w.lt / w.dur;
         bool left = rnd(w.h, 3u) < 0.5;
-        float x0 = lerp(-32.0 * U, W + 2.0 * U, left ? 1.0 - u : u);
-        float y0 = H * fly_y(lerp(WITCH_Y_MIN, WITCH_Y_MAX, rnd(w.h, 4u))) + sin(w.lt * 1.9) * 2.0 * U;
+        float x0 = lerp(-50.0 * U, W + 50.0 * U, left ? 1.0 - u : u);
+        float y0 = H * fly_y(lerp(WITCH_Y_MIN, WITCH_Y_MAX, rnd(w.h, 4u))) + 5.0 * U * sin(w.lt * 0.8);
         float2 g = cell - floor(float2(x0, y0) / U);
-        int lx = int(left ? 23.0 - g.x : g.x);
-        int row = 10 - int(g.y);
-        if (row >= 0 && row < 11) {
-            if (spr(WITCH_P[row], lx)) acc = float3(0.70, 0.40, 1.00) * 0.9;
-            if (spr(WITCH_W[row], lx)) acc = float3(1.00, 0.62, 0.25) * 0.9;
+        if (abs(g.x) < 56.0 && g.y > -10.0 && g.y < 34.0) {
+            float tilt = 0.30 * cos(w.lt * 0.8);                    // the way the path slopes
+            float2 q = float2(left ? -g.x : g.x, g.y);
+            float wave = sin(w.lt * 3.0);
+            q = rot2(q, left ? tilt : -tilt);
+            float3 pc;
+            float d = witch_shape(q, wave, w.lt, pc);
+            float env = event_env(w, 1.0);
+            if (d < 0.0) {
+                g_sil = max(g_sil, env);
+                acc = pc * (d > -1.0 ? 0.9 : 0.12) * env;
+            } else if (length(q - float2(16.0, -3.2)) < 9.0) {
+                acc += float3(1.0, 0.62, 0.25) * (0.22 * exp(-dot(q - float2(16.0, -3.2), q - float2(16.0, -3.2)) / 14.0)) * env;   // the lantern's glow
+            }
+            // A few violet sparks fall from the broom.
+            if (q.x < -30.0 && q.x > -56.0 && q.y >= -3.0 && q.y <= 5.0) {
+                float fade = 1.0 + (q.x + 30.0) / 26.0;
+                uint hs = hash3(uint(int(cell.x) + 4096), uint(int(cell.y) + 4096), uint(w.lt * 6.0) + 6100u);
+                if (rnd(hs, 0u) < 0.10 * fade) acc = lerp(float3(0.70, 0.40, 1.0), float3(1.0, 0.62, 0.25), rnd(hs, 1u)) * fade * env;
+            }
         }
-        // A few violet sparks fall from the broom.
-        if (lx < 0 && lx > -26 && g.y >= 0.0 && g.y <= 5.0) {
-            float fade = 1.0 + float(lx) / 26.0;
-            uint hs = hash3(uint(int(cell.x) + 4096), uint(int(cell.y) + 4096), uint(w.lt * 6.0) + 6100u);
-            if (rnd(hs, 0u) < 0.10 * fade) acc = lerp(float3(0.70, 0.40, 1.0), float3(1.0, 0.62, 0.25), rnd(hs, 1u)) * fade;
-        }
-        acc *= event_env(w, 1.0);
     }
 
-    // The vampire, slower, with a gentle bob.
+    // The vampire, slower, in a long glide with his cape flowing out behind.
     Event v = make_event(ts, fr, 180u, 0.5, 18.0, 6.0, 3202u);
     if (v.active) {
         float u = v.lt / v.dur;
         bool left = rnd(v.h, 3u) < 0.5;
-        float x0 = lerp(-20.0 * U, W + 2.0 * U, left ? 1.0 - u : u);
-        float y0 = H * fly_y(lerp(VAMPIRE_Y_MIN, VAMPIRE_Y_MAX, rnd(v.h, 4u))) + sin(v.lt * 1.3) * 3.0 * U;
+        float x0 = lerp(-46.0 * U, W + 46.0 * U, left ? 1.0 - u : u);
+        float y0 = H * fly_y(lerp(VAMPIRE_Y_MIN, VAMPIRE_Y_MAX, rnd(v.h, 4u))) + 3.0 * U * sin(v.lt * 1.3);
         float2 g = cell - floor(float2(x0, y0) / U);
-        int lx = int(g.x) + 7;   // symmetric, so there is no need to mirror
-        int row = 10 - int(g.y);
-        float3 c = float3(0.0);
-        if (row >= 0 && row < 11) {
-            if (spr(VAMP_CAPE[row], lx)) c = float3(0.85, 0.12, 0.20) * 0.9;
-            if (spr(VAMP_FACE[row], lx)) c = float3(0.90, 0.90, 0.80) * 0.9;
-            if (spr(VAMP_EYES[row], lx)) c = float3(1.0, 0.0, 0.0);
+        if (abs(g.x) < 52.0 && abs(g.y) < 30.0) {
+            float tilt = 0.22 + 0.10 * cos(v.lt * 1.3);
+            float2 q = float2(left ? -g.x : g.x, g.y);
+            q = rot2(q, left ? tilt : -tilt);
+            float3 vc;
+            float d = vampire_shape(q, v.lt, vc);
+            float env = event_env(v, 1.5);
+            if (d < 0.0) {
+                g_sil = max(g_sil, env);
+                float3 c = vc * (d > -1.0 ? 0.9 : 0.14);
+                float3 det = vampire_details(q);
+                if (max(det.r, max(det.g, det.b)) > 0.0) c = det;
+                acc += c * env;
+            }
         }
-        acc += c * event_env(v, 1.5);
     }
 
     // The bats: six of them, a little apart from each other.
@@ -1969,9 +2088,10 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
         if (c < ncyc && tc < 7.5) {
             float vis = smoothstep(0.0, 1.2, tc) * (1.0 - smoothstep(4.0, 5.2, tc));
             // The back, a low arc, with a small fin far behind it.
-            float hb = floor(3.0 * sqrt(max(0.0, 1.0 - (ax / 8.0) * (ax / 8.0))) * vis + 0.5);
-            if (abs(ax) <= 8.0 && rel >= 1.0 && rel <= hb) {
-                acc += body * (rel == hb ? 1.5 : 1.0);
+            float hb = floor(2.5 * pow(max(0.0, 1.0 - (ax / 13.0) * (ax / 13.0)), 0.7) * vis + 0.5);
+            if (abs(ax) <= 13.0 && rel >= 1.0 && rel <= hb) {
+                // Mottled, like the real skin.
+                acc += body * ((rel == hb ? 1.5 : 1.0) * (0.80 + 0.40 * rnd(hash3(uint(int(dx) + 4096), uint(int(rel) + 64), 7700u), 0u)));
                 // The moon silvers the wet back: a thin rim along the top, and a few glints.
                 if (rel == hb) {
                     uint hg = hash3(uint(int(dx) + 4096), uint(c), tq / 3u + 7800u);
@@ -1979,23 +2099,23 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
                 }
             }
             float hf = floor(2.0 * vis * smoothstep(0.8, 1.8, tc) + 0.5);
-            if (ax >= -12.0 && ax <= -9.0 && rel >= 1.0 && rel <= hf) acc += body;
+            if (ax >= -17.0 && ax <= -15.0 && rel >= 1.0 && rel <= hf) acc += body;   // the small dorsal fin, far back
             // The spout: thin, straight and tall, then it thins out to mist.
             float tsp = tc - 0.5;
             if (tsp > 0.0 && tsp < 3.4) {
-                float hs = 11.0 * (1.0 - exp(-tsp * 3.5));
-                float spread = 0.5 + 0.18 * rel;
+                float hs = 14.0 * (1.0 - exp(-tsp * 3.5));
+                float spread = 0.5 + 0.10 * rel;
                 float fade = 1.0 - smoothstep(1.6, 3.2, tsp);
-                float ox = ax - 5.0;
+                float ox = ax - 8.0;
                 if (rel >= 2.0 && rel <= hs && abs(ox) <= spread) {
                     uint hm = hash3(uint(int(g.x) + 4096), uint(int(g.y) + 4096), tq + 7400u);
-                    if (rnd(hm, 0u) < 0.8 * fade) acc += mist * ((0.55 + 0.6 * saturate(g_whale_moon)) * fade * (1.0 - 0.3 * rel / 11.0));
+                    if (rnd(hm, 0u) < 0.8 * fade) acc += mist * ((0.55 + 0.6 * saturate(g_whale_moon)) * fade * (1.0 - 0.3 * rel / 14.0));
                 }
             }
             // At the end of the last time up, the flukes lift and slide under.
             if (c == ncyc - 1.0 && tc >= 5.0) {
                 float fl = floor(3.5 * sin(3.14159265 * saturate((tc - 5.0) / 2.5)));
-                float af = abs(ax + 16.0);
+                float af = abs(ax + 21.0);
                 if (rel >= 1.0 && rel <= fl && af >= 1.5 && af <= 5.0) acc += body * 1.2 + moon_colour() * (whale_lit * (rel == fl ? 0.7 : 0.0));
             }
         }
@@ -2007,18 +2127,46 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
         float jlen = 3.2;
         float tj = e.lt - jt;
         if (tj >= -0.2 && tj <= jlen + 3.0) {
-            float u = saturate(tj / jlen);
-            float2 pos = float2(28.0 * dir * u, 24.0 * 4.0 * u * (1.0 - u));
-            float2 vel = float2(28.0 * dir, 24.0 * 4.0 * (1.0 - 2.0 * u));
-            float2 n = normalize(vel);
-            float2 q = float2(dx, rel);
-            float2 head = pos + n * 9.0;
-            float2 tail = pos - n * 9.0;
-            float2 ab = head - tail;
-            float s = saturate(dot(q - tail, ab) / dot(ab, ab));
-            float dd = length(q - (tail + ab * s));
-            float radius = 0.8 + 3.2 * sqrt(sin(3.14159265 * s));
-            if (tj >= 0.0 && tj <= jlen && rel >= 1.0 && dd < radius) acc += body * 1.4 + moon_colour() * (whale_lit * 0.6 * smoothstep(radius - 1.2, radius - 0.2, dd));
+            // The body follows the curved path of its head, so it bends along the arc: head up on the
+            // way out, tail trailing, head down on the way in. Long flippers open at the top.
+            const float BODY = 0.42;
+            float sh = tj / jlen;
+            if (sh >= 0.0 && sh < 1.0 + BODY && rel >= 1.0) {
+                float2 q = float2(dx, rel);
+                float best = 1.0e9;
+                for (int j = 0; j < 10; j++) {
+                    float s0 = sh - BODY * float(j) / 10.0;
+                    float s1 = sh - BODY * float(j + 1) / 10.0;
+                    float2 p0 = float2(28.0 * dir * s0, 24.0 * 4.0 * s0 * (1.0 - s0));
+                    float2 p1 = float2(28.0 * dir * s1, 24.0 * 4.0 * s1 * (1.0 - s1));
+                    float2 ab = p0 - p1;
+                    float tt2 = saturate(dot(q - p1, ab) / max(dot(ab, ab), 1.0e-4));
+                    float dd = length(q - (p1 + ab * tt2));
+                    float sa = (float(9 - j) + tt2) / 10.0;      // 0 at the tail, 1 at the head
+                    float2 nrm = normalize(ab);
+                    float2 prp = float2(-nrm.y, nrm.x) * (nrm.x >= 0.0 ? 1.0 : -1.0);   // up
+                    float radius = 0.5 + 2.3 * pow(sin(3.14159265 * saturate(sa * 0.92 + 0.04)), 0.9);
+                    if (sa < 0.10) radius = max(radius, 3.2 * smoothstep(0.0, 0.04, sa) * (1.0 - smoothstep(0.04, 0.10, sa)) + 0.5);   // the flukes
+                    if (dot(q - (p1 + ab * tt2), prp) > 0.0) radius += 1.2 * saturate(1.0 - abs(sa - 0.22) / 0.05);                     // the small dorsal fin
+                    best = min(best, dd - radius);
+                }
+                // The long flippers, from behind the head, swept back.
+                float sf = sh - BODY * 0.38;
+                float2 f0 = float2(28.0 * dir * sf, 24.0 * 4.0 * sf * (1.0 - sf));
+                float2 fb = float2(28.0 * dir * (sf + 0.02), 24.0 * 4.0 * (sf + 0.02) * (1.0 - (sf + 0.02)));
+                float2 fn = normalize(fb - f0);
+                float2 fp = float2(-fn.y, fn.x) * (fn.x >= 0.0 ? 1.0 : -1.0);
+                float2 tipU = f0 - fn * 5.0 + fp * 10.0;
+                float2 tipL = f0 - fn * 4.0 - fp * 7.0;
+                float2 pa = q - f0;
+                float2 ba = tipU - f0;
+                float hh = saturate(dot(pa, ba) / dot(ba, ba));
+                best = min(best, length(pa - ba * hh) - lerp(0.9, 0.35, hh));
+                ba = tipL - f0;
+                hh = saturate(dot(pa, ba) / dot(ba, ba));
+                best = min(best, length(pa - ba * hh) - lerp(0.8, 0.30, hh));
+                if (best < 0.0) acc += body * 1.4 + moon_colour() * (whale_lit * 0.6 * smoothstep(-1.2, -0.2, best));
+            }
 
             // Spray where it leaves the water, and a big splash where it comes down.
             for (int k = 0; k < 2; k++) {
@@ -3066,6 +3214,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
 
     float3 fx = float3(0.0);
     g_moon_fx = float3(0.0);
+    g_sil = 0.0;
 
     // Rain falls in front of everything, the skyline included.
     Event e_rain = make_event(ts, fr, RAIN_SLOT, RAIN_CHANCE, 90.0, 110.0, 5150u);
@@ -3175,7 +3324,13 @@ scene(float2 p, float2 vp, uint ts, float fr,
         if (SEASON == 3) fx += (valentine(p, U, vp.x, vp.y, ts, fr) + heart_stars(p, U, vp.x, vp.y, ts, fr) + heart_meteors(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
         if (SEASON == 4) fx += tanabata(p, U, vp.x, vp.y, ts, fr, cyc_ph, min(sgrowth, 1.0)) * star_dim;
         if (SEASON == 5) g_moon_fx += harvest_moon(p, U, moon_c, moon_vis, ts, fr);
-        if (SEASON == 7) fx += halloween(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, spook.x * (1.0 - saturate(rain_env * 3.0)), spook.y * smoothstep(0.3, 0.8, moon_vis)) * act_gate;
+        if (SEASON == 7) {
+            float3 hw = halloween(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, spook.x * (1.0 - saturate(rain_env * 3.0)), spook.y * smoothstep(0.3, 0.8, moon_vis)) * act_gate;
+            // Where the witch or the vampire passes, they hide what is behind them, the moon included.
+            float hide = g_sil * act_gate;
+            fx = fx * (1.0 - hide) + hw;
+            g_moon_fx *= 1.0 - hide;
+        }
         if (SEASON == 8) fx += (fireworks_festival(p, U, vp.x, vp.y, ts, fr) + meteor_shower(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
     }
 
