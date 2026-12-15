@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-15 b   (a slimmer whale with long flippers; a bigger witch and vampire; Santa on Dec 20-25 only; the police car follows the round)
+// Revision: 2026-12-15 c   (a bigger, mottled whale with long flippers; witch and vampire; Santa on Dec 20-25 only; police car follows the round)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -2122,6 +2122,8 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
     }
 
     // The leap, between the second and the third time up.
+    const float WLX = 34.0;   // how far the leap carries it, and how high it goes, in whale pixels
+    const float WLY = 29.0;
     if (jumps) {
         float jt = 23.0;
         float jlen = 3.2;
@@ -2129,7 +2131,7 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
         if (tj >= -0.2 && tj <= jlen + 3.0) {
             // The body follows the curved path of its head, so it bends along the arc: head up on the
             // way out, tail trailing, head down on the way in. Long flippers open at the top.
-            const float BODY = 0.42;
+            const float BODY = 0.46;
             float sh = tj / jlen;
             if (sh >= 0.0 && sh < 1.0 + BODY && rel >= 1.0) {
                 float2 q = float2(dx, rel);
@@ -2137,41 +2139,43 @@ whale(float2 g, float gh, float W, float U, uint ts, float fr, float act, uint t
                 for (int j = 0; j < 10; j++) {
                     float s0 = sh - BODY * float(j) / 10.0;
                     float s1 = sh - BODY * float(j + 1) / 10.0;
-                    float2 p0 = float2(28.0 * dir * s0, 24.0 * 4.0 * s0 * (1.0 - s0));
-                    float2 p1 = float2(28.0 * dir * s1, 24.0 * 4.0 * s1 * (1.0 - s1));
+                    float2 p0 = float2(WLX * dir * s0, WLY * 4.0 * s0 * (1.0 - s0));
+                    float2 p1 = float2(WLX * dir * s1, WLY * 4.0 * s1 * (1.0 - s1));
                     float2 ab = p0 - p1;
                     float tt2 = saturate(dot(q - p1, ab) / max(dot(ab, ab), 1.0e-4));
                     float dd = length(q - (p1 + ab * tt2));
                     float sa = (float(9 - j) + tt2) / 10.0;      // 0 at the tail, 1 at the head
                     float2 nrm = normalize(ab);
                     float2 prp = float2(-nrm.y, nrm.x) * (nrm.x >= 0.0 ? 1.0 : -1.0);   // up
-                    float radius = 0.5 + 2.3 * pow(sin(3.14159265 * saturate(sa * 0.92 + 0.04)), 0.9);
-                    if (sa < 0.10) radius = max(radius, 3.2 * smoothstep(0.0, 0.04, sa) * (1.0 - smoothstep(0.04, 0.10, sa)) + 0.5);   // the flukes
-                    if (dot(q - (p1 + ab * tt2), prp) > 0.0) radius += 1.2 * saturate(1.0 - abs(sa - 0.22) / 0.05);                     // the small dorsal fin
+                    float radius = 0.6 + 3.0 * pow(sin(3.14159265 * saturate(sa * 0.92 + 0.04)), 0.9);
+                    if (sa < 0.10) radius = max(radius, 4.2 * smoothstep(0.0, 0.04, sa) * (1.0 - smoothstep(0.04, 0.10, sa)) + 0.5);   // the flukes
+                    if (dot(q - (p1 + ab * tt2), prp) > 0.0) radius += 1.5 * saturate(1.0 - abs(sa - 0.22) / 0.05);                     // the small dorsal fin
                     best = min(best, dd - radius);
                 }
                 // The long flippers, from behind the head, swept back.
                 float sf = sh - BODY * 0.38;
-                float2 f0 = float2(28.0 * dir * sf, 24.0 * 4.0 * sf * (1.0 - sf));
-                float2 fb = float2(28.0 * dir * (sf + 0.02), 24.0 * 4.0 * (sf + 0.02) * (1.0 - (sf + 0.02)));
+                float2 f0 = float2(WLX * dir * sf, WLY * 4.0 * sf * (1.0 - sf));
+                float2 fb = float2(WLX * dir * (sf + 0.02), WLY * 4.0 * (sf + 0.02) * (1.0 - (sf + 0.02)));
                 float2 fn = normalize(fb - f0);
                 float2 fp = float2(-fn.y, fn.x) * (fn.x >= 0.0 ? 1.0 : -1.0);
-                float2 tipU = f0 - fn * 5.0 + fp * 10.0;
-                float2 tipL = f0 - fn * 4.0 - fp * 7.0;
+                float2 tipU = f0 - fn * 7.0 + fp * 13.0;
+                float2 tipL = f0 - fn * 5.0 - fp * 9.0;
                 float2 pa = q - f0;
                 float2 ba = tipU - f0;
                 float hh = saturate(dot(pa, ba) / dot(ba, ba));
-                best = min(best, length(pa - ba * hh) - lerp(0.9, 0.35, hh));
+                best = min(best, length(pa - ba * hh) - lerp(1.2, 0.45, hh));
                 ba = tipL - f0;
                 hh = saturate(dot(pa, ba) / dot(ba, ba));
-                best = min(best, length(pa - ba * hh) - lerp(0.8, 0.30, hh));
-                if (best < 0.0) acc += body * 1.4 + moon_colour() * (whale_lit * 0.6 * smoothstep(-1.2, -0.2, best));
+                best = min(best, length(pa - ba * hh) - lerp(1.0, 0.40, hh));
+                // Mottled, like the real skin; the belly (the lower side of the body) a little paler.
+                float mott = 0.82 + 0.36 * rnd(hash3(uint(int(floor(q.x * 0.7)) + 4096), uint(int(floor(q.y * 0.7)) + 4096), 7710u), 0u);
+                if (best < 0.0) acc += body * mott * 1.4 + moon_colour() * (whale_lit * 0.6 * smoothstep(-1.2, -0.2, best));
             }
 
             // Spray where it leaves the water, and a big splash where it comes down.
             for (int k = 0; k < 2; k++) {
                 float tsx = k == 0 ? tj + 0.2 : tj - jlen;
-                float cx = k == 0 ? 0.0 : 28.0 * dir;
+                float cx = k == 0 ? 0.0 : WLX * dir;
                 float hmax = (k == 0 ? 9.0 : 18.0) * (1.0 - exp(-max(tsx, 0.0) * 4.0));
                 float wdt = (k == 0 ? 3.0 : 4.0) + (k == 0 ? 6.0 : 12.0) * max(tsx, 0.0);
                 float fade = 1.0 - smoothstep(0.8, 2.0, tsx);
