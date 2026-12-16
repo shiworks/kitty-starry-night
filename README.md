@@ -32,9 +32,9 @@ All of these are screenshots of kitty with a translucent window over a plain dar
 
 - kitty **0.49** or newer (custom shaders written in Slang)
 - Python 3 (a small script picks the season from the date)
-- The Slang compiler, `slangc`. kitty's official builds bring their own. If you installed kitty from your
-  distribution and kitty complains about the shader, install the Slang package: on openSUSE that is
-  `sudo zypper install shader-slang` (the similarly named `libslang2` is something else).
+- Slang, the shader compiler that kitty itself uses. kitty's official builds include it. If you installed kitty
+  from your distribution and kitty complains about the shader, check that Slang (`shader-slang`) is installed;
+  see the [Dependencies](https://sw.kovidgoyal.net/kitty/build/#dependencies) section of kitty's build notes.
 - Shell integration, only if you want the "command finished" shooting star (it works without it)
 
 ## Install
@@ -72,11 +72,12 @@ Edit the numbers, save, and reload.
 |---|---|
 | `BRIGHTNESS` | Overall brightness. Lower it if it distracts you. |
 | `PIXEL_SCALE` | Size of one scene "pixel". `0` picks one from the window height. |
-| `PALETTE` | `0` Original, `1` Windows, `2` Amber, `3` Green, `4` Neon |
+| `PALETTE` | `0` Original, `1` Windows 95/98, `2` Amber, `3` Green, `4` Cyber |
 | `SCENE` | Where the night is seen from. `-1` shows them one after another; or fix one. See below. |
-| `SHOW_MOON`, `SHOW_SHOOTING_STAR`, `SHOW_PLANE`, `SHOW_AURORA`, `SHOW_RAIN`, `SHOW_THUNDER`, `SHOW_FIREWORKS`, `SHOW_FLASHER`, `SHOW_WHALE` | `true` / `false` for each thing in the sky (the flasher is the red light on a rooftop, or the lighthouse at sea; the whale only appears at sea) |
+| `SHOW_MOON`, `SHOW_SHOOTING_STAR`, `SHOW_PLANE`, `SHOW_AURORA`, `SHOW_RAIN`, `SHOW_THUNDER`, `SHOW_FIREWORKS`, `SHOW_FLASHER`, `SHOW_WHALE` | `true` / `false` for each thing in the sky (the flasher is the red light on a rooftop, or the lighthouse at sea; the whale and the dolphins only appear at sea) |
 | `COMMAND_STAR` | A shooting star when a command finishes (needs shell integration; every command counts) |
 | `MOON_PHASE` | `0` new moon, `1` full moon, `-1` a different phase every round |
+| `MOONLESS_CHANCE` | The chance that a round has no moon at all (`0.20` = one round in five; `0` = always a moon) |
 
 Timing, sizes and colors live in the "Tunables" section right below, including the heights at which
 things fly (`SANTA_Y_MIN`, `FIREWORK_Y_MAX` and so on).
@@ -90,14 +91,14 @@ takes them in turn, a new one every round (the order is `SCENE_ORDER`). To stay 
 |---|---|---|
 | 0 | City | A skyline that lights up window by window, with a red light blinking on one roof |
 | 1 | Countryside | Low hills under a sky full of stars, big ones among them. Farmhouse windows, a street lamp, a car far away on a country road, and every ten minutes or so a small train with lit windows and blinking crossing lights. Paddies and a stream hold the moon and the stars |
-| 2 | Sea | Water that mirrors the stars, the moon's path, fireworks. Lights on a far shore, a lighthouse with a turning beam, passing ships, and now and then a blue whale far out (very rarely it leaps) |
+| 2 | Sea | Water that mirrors the stars, the moon's path, fireworks. Lights on a far shore, a lighthouse with a turning beam, wind that ruffles the water, now and then a blue whale far out, silvered by the moon (very rarely it leaps), and a pod of dolphins leaping across every few minutes |
 | 3 | Mountains | Jagged ridges rimmed by the moon, and the aurora more often. A camp on a meadow: tents lit from inside, a fire with rising sparks that flares when a log goes on, and one to five people sitting round it. In rain everybody is in the tent |
 | 4 | Highway | A low skyline far away and an elevated road: headlights and tail lamps, trucks with amber markers, street lamps, now and then a police car. Traffic comes and goes in waves. In rain the lights blur |
 
 ### Seasons
 
 The season adds one more layer on top of the night sky. It is chosen by date by `gen-season.py`:
-Christmas Dec 1–25, New Year Dec 26–Jan 7, Tanabata Jul 1–7, Summer Jul 8–Aug 31,
+Christmas Dec 20–25, New Year Dec 26–Jan 7, Tanabata Jul 1–7, Summer Jul 8–Aug 31,
 Tsukimi Sep 10–Oct 10, Halloween Oct 20–31, Sakura Mar 20–Apr 15. To stay on one season, set `FIXED_SEASON`
 at the top of `gen-season.py`.
 
@@ -114,14 +115,17 @@ at the top of `gen-season.py`.
 
 ### The sky
 
-- **Every round** opens in the dark. A big meteor crosses the empty sky, then the stars begin to twinkle on a few at a time,
-  and only then do the lights come on, from the ground up. At the end everything that comes and goes in the sky leaves first,
-  then the lights go out.
-- **The moon** climbs out from behind the skyline once it is built, from the left or the right, and sets again
-  at the end. It washes out the stars around it, more so the fuller it is.
-- **Rain** turns the sky overcast: the moon is nearly hidden, the stars thin out, and everything high up
+- **Every round** lasts 12 minutes and opens in the dark. A big meteor crosses the empty sky, then the stars begin to twinkle on a few at a time,
+  and only then do the lights come on, from the ground up. At the end everything that comes and goes in the sky leaves first.
+  Then the moon is gone, the horizon lightens for a minute like the first light of dawn while the lights go out one by one,
+  and it is dark again before the next round begins.
+- **The moon** hangs in the upper left from the start (it comes up with the stars) and sinks slowly towards the lower right,
+  behind the skyline at the end. It washes out the stars around it, more so the fuller it is. Its light eases off
+  right around letters, so text stays readable even where the moon is behind it.
+- **Rain** turns the sky overcast: the moon is only a soft glow, the stars thin out, and everything high up
   (aurora, shooting stars, fireworks, aeroplanes, the sleigh) is gone. With `SHOW_THUNDER` the sky now and
-  then flashes softly behind the clouds while it rains. No bolt is drawn.
+  then flashes softly behind the clouds while it rains. No bolt is drawn. When the rain stops the air stays damp for
+  about 40 seconds: a wide halo round the moon, a thin mist low over the ground, and the stars coming back slowly.
 - **The aurora** is pale and slow, red at the top, and leaves before the stars go out at the end of a round. It never
   shows up while it rains.
 
@@ -136,6 +140,7 @@ STARRY_SCENE=3 kitty                       # the mountains (-1 takes turns, 0 to
 STARRY_SCENE=2 STARRY_SEASON=5 kitty       # the sea under the harvest moon
 STARRY_TEST_RATE=20 kitty                  # everything that happens now and then comes 20 times as often
 STARRY_TEST_ALWAYS=1 kitty                 # every visitor comes in every slot
+STARRY_MOON=0 kitty                        # no moon in any round (1 = a moon in every round)
 ```
 
 Do not start another kitty from inside one that was started like this: it inherits the variables.
