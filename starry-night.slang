@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-16 f   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals)
+// Revision: 2026-12-16 h   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1198,25 +1198,32 @@ heart_moon(float2 g, float R, float tt) {
     return moon_colour() * lit + float3(1.0) * (0.8 * spec);
 }
 
-// The face of the Christmas moon: dark seas, a few craters and a slightly darker rim, so that it
-// reads as a ball and not as a flat disk. g is in moon radii from the centre.
+// The face of the moon: dark seas, a few craters and a slightly darker rim, so that it reads as a
+// ball and not as a flat disk. g is in moon radii from the centre. A small moon gets fewer, wider
+// marks and a gentler rim; the colour is never changed, the marks only take light away.
 float
-xmas_moon_surface(float2 g) {
+moon_surface(float2 g, float R) {
+    bool small = R < 18.0;
+    float k = small ? 2.0 : 1.0;                      // how much wider the seas are
     float r2 = dot(g, g);
-    float limb = 0.80 + 0.20 * sqrt(saturate(1.0 - r2));
+    float limb = small ? 0.92 + 0.08 * sqrt(saturate(1.0 - r2)) : 0.80 + 0.20 * sqrt(saturate(1.0 - r2));
     float sea = 0.0;
-    sea += 0.20 * exp(-dot(g - float2(-0.30, 0.38), g - float2(-0.30, 0.38)) / 0.050);
-    sea += 0.17 * exp(-dot(g - float2(-0.05, 0.22), g - float2(-0.05, 0.22)) / 0.035);
-    sea += 0.15 * exp(-dot(g - float2(0.22, 0.30), g - float2(0.22, 0.30)) / 0.030);
-    sea += 0.14 * exp(-dot(g - float2(-0.38, 0.05), g - float2(-0.38, 0.05)) / 0.045);
-    sea += 0.12 * exp(-dot(g - float2(0.05, -0.05), g - float2(0.05, -0.05)) / 0.030);
-    sea += 0.10 * exp(-dot(g - float2(0.40, 0.00), g - float2(0.40, 0.00)) / 0.025);
+    sea += 0.20 * exp(-dot(g - float2(-0.30, 0.38), g - float2(-0.30, 0.38)) / (0.050 * k));
+    sea += 0.17 * exp(-dot(g - float2(-0.05, 0.22), g - float2(-0.05, 0.22)) / (0.035 * k));
+    sea += 0.15 * exp(-dot(g - float2(0.22, 0.30), g - float2(0.22, 0.30)) / (0.030 * k));
+    sea += 0.14 * exp(-dot(g - float2(-0.38, 0.05), g - float2(-0.38, 0.05)) / (0.045 * k));
+    sea += 0.12 * exp(-dot(g - float2(0.05, -0.05), g - float2(0.05, -0.05)) / (0.030 * k));
+    sea += 0.10 * exp(-dot(g - float2(0.40, 0.00), g - float2(0.40, 0.00)) / (0.025 * k));
     float crater = 0.0;
-    crater += 0.14 * exp(-dot(g - float2(0.15, -0.45), g - float2(0.15, -0.45)) / 0.006);
-    crater += 0.12 * exp(-dot(g - float2(-0.35, -0.30), g - float2(-0.35, -0.30)) / 0.005);
-    crater += 0.10 * exp(-dot(g - float2(0.50, -0.20), g - float2(0.50, -0.20)) / 0.004);
-    crater += 0.10 * exp(-dot(g - float2(-0.10, 0.60), g - float2(-0.10, 0.60)) / 0.004);
-    return limb * (1.0 - sea - crater);
+    if (!small) {
+        crater += 0.14 * exp(-dot(g - float2(0.15, -0.45), g - float2(0.15, -0.45)) / 0.006);
+        crater += 0.12 * exp(-dot(g - float2(-0.35, -0.30), g - float2(-0.35, -0.30)) / 0.005);
+        crater += 0.10 * exp(-dot(g - float2(0.50, -0.20), g - float2(0.50, -0.20)) / 0.004);
+        crater += 0.10 * exp(-dot(g - float2(-0.10, 0.60), g - float2(-0.10, 0.60)) / 0.004);
+    } else {
+        crater += 0.14 * exp(-dot(g - float2(0.15, -0.45), g - float2(0.15, -0.45)) / 0.020);
+    }
+    return limb * (1.0 - min(sea + crater, 0.55));
 }
 
 float3
@@ -1238,7 +1245,7 @@ moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, fl
         float off = phase * 2.0 * R;
         float cov2 = saturate(R - length(g - float2(off, 0.0)) + 0.5);
         float body = lerp(1.0, 0.07, cov2);                     // a faint earthshine
-        if (SEASON == 1) body *= xmas_moon_surface(g / R);
+        if (SEASON != 7) body *= moon_surface(g / R, R);
         if (face > 0.0) body *= 1.0 - 0.93 * face * pumpkin_cut(g / R, tt);
         lit = lerp(glow, body, cov);
     }
@@ -1471,6 +1478,17 @@ heart_point(float f) {
                   13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t)) * HEART_SCALE;
 }
 
+// Where a heart goes so that it keeps clear of the heart-shaped moon: on the far side of the
+// window from where the moon was when the event began (the moon crosses from 0.20 to 0.80 of the
+// width over the round). sep is how far from the moon, as a fraction of the width.
+float
+heart_x(float W, float lt, float r, float sep) {
+    float t = saturate((g_round_ph - lt / float(round_len())) / FADE_START);
+    float mx = lerp(0.20, 0.80, t);
+    float x = mx < 0.5 ? mx + sep + 0.06 * r : mx - sep - 0.06 * r;
+    return W * clamp(x, 0.14, 0.86);
+}
+
 // Valentine: a saucer comes in, draws a heart with a trail of light, flies off,
 // and the heart glows for a while before it fades.
 float3
@@ -1479,7 +1497,7 @@ valentine(float2 p, float U, float W, float H, uint ts, float fr) {
     if (!e.active) return float3(0.0);
     float lt = e.lt;
 
-    float2 ctr = floor(float2(W * (0.30 + 0.40 * rnd(e.h, 3u)), H * 0.58) / U);
+    float2 ctr = floor(float2(heart_x(W, lt, rnd(e.h, 3u), 0.40), H * 0.58) / U);
     float2 g = floor(p / U) - ctr;
     float3 pink = float3(1.0, 0.30, 0.52);
     float3 acc = float3(0.0);
@@ -1560,7 +1578,7 @@ heart_stars(float2 p, float U, float W, float H, uint ts, float fr) {
     Event e = make_event(ts, fr, 300u, 0.8, 30.0, 0.0, 1502u);
     if (!e.active) return float3(0.0);
     float lt = e.lt;
-    float2 ctr = floor(float2(W * (0.25 + 0.50 * rnd(e.h, 3u)), H * 0.62) / U);
+    float2 ctr = floor(float2(heart_x(W, lt, rnd(e.h, 3u), 0.33), H * 0.62) / U);
     float2 g = floor(p / U) - ctr;
     const float S = 0.9;
     float3 acc = float3(0.0);
@@ -1590,7 +1608,7 @@ heart_meteors(float2 p, float U, float W, float H, uint ts, float fr) {
     Event e = make_event(ts, fr, 240u, 0.9, 16.0, 0.0, 1603u);
     if (!e.active) return float3(0.0);
     float lt = e.lt;
-    float2 ctr = floor(float2(W * (0.25 + 0.50 * rnd(e.h, 3u)), H * 0.60) / U);
+    float2 ctr = floor(float2(heart_x(W, lt, rnd(e.h, 3u), 0.33), H * 0.60) / U);
     float2 g = floor(p / U) - ctr;
     const float S = 1.0;
     const float T0 = 1.0;
