@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-15 c   (a bigger, mottled whale with long flippers; witch and vampire; Santa on Dec 20-25 only; police car follows the round)
+// Revision: 2026-12-15 d   (some rounds have no moon; the rest as 2026-12-15 c)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -91,6 +91,13 @@ static const bool CLICK_STAR = true;    // a star where you last clicked the lef
 
 // Moon phase: 0 = new moon, 1 = full moon, -1 = a different phase every round.
 static const float MOON_PHASE = -1.0;
+// Some rounds have no moon at all, only the stars and then the dawn. This is the
+// chance that a round is one of them (0 = every round has its moon). The moon is
+// always there on the festival nights (Valentine, Tsukimi, Halloween). It does
+// not matter when SHOW_MOON is false: then there is never a moon.
+static const float MOONLESS_CHANCE = 0.20;
+// For testing: 1 = always a moon, 0 = never, -1 = as MOONLESS_CHANCE says.
+static const int MOON_FORCE = -1;
 
 // For testing, to see things without waiting (see DEVELOPING.md). Leave them as they are for normal use.
 //   TEST_RATE   1 = normal. 20 = everything comes 20 times as often and a round is 20 times shorter.
@@ -3221,6 +3228,13 @@ scene(float2 p, float2 vp, uint ts, float fr,
 
     // Which scene this round is set in: a fixed one, or the next in the order.
     g_scene = SCENE < 0 ? SCENE_ORDER[int(round_n % 5u)] : SCENE;
+
+    // A round with no moon: it never rises, so the halo, the washed-out stars and the moonlight
+    // on the water and on the whale all go with it. The dawn is untouched.
+    bool moonless = MOON_FORCE == 0
+        || (MOON_FORCE < 0 && SEASON != 3 && SEASON != 5 && SEASON != 7
+            && rnd(hash2(round_n, 7300u)) < MOONLESS_CHANCE);
+    if (moonless) moon_rise = 0.0;
 
     float cyc_ph = (BUILDUP_PERIOD > 0u) ? round_ph : (float(ts % 300u) + fr) / 300.0;
 
