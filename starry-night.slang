@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-15 d   (some rounds have no moon; the rest as 2026-12-15 c)
+// Revision: 2026-12-16 a   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -99,7 +99,7 @@ static const float MOONLESS_CHANCE = 0.20;
 // For testing: 1 = always a moon, 0 = never, -1 = as MOONLESS_CHANCE says.
 static const int MOON_FORCE = -1;
 
-// For testing, to see things without waiting (see DEVELOPING.md). Leave them as they are for normal use.
+// For testing, to see things without waiting (see the top of gen-season.py). Leave them as they are for normal use.
 //   TEST_RATE   1 = normal. 20 = everything comes 20 times as often and a round is 20 times shorter.
 //   TEST_ALWAYS true = every visitor and event comes in every one of its time slots.
 static const float TEST_RATE = 1.0;
@@ -243,6 +243,7 @@ static const float3 FIREFLY_COLOR = float3(0.75, 1.00, 0.30);
 static const float MOON_RADIUS = 12.0;      // in scene pixels
 static const float MOON_RADIUS_HEART = 40.0;   // the heart-shaped moon of the 14th of February: wider than the saucer's heart
 static const float MOON_RADIUS_HALLOWEEN = 24.0;
+static const float MOON_RADIUS_XMAS = 24.0;      // the Christmas moon: always there, always full, twice the ordinary one
 static const float HARVEST_MOON_RADIUS = 36.0;   // the Tsukimi moon: three times the ordinary one
 // The moon hangs in the upper left from the start of a round (it fades in with the stars)
 // and slowly sinks towards the lower right, behind the skyline at FADE_START.
@@ -1015,6 +1016,7 @@ moon_centre(float W, float H, float ph, uint round_n, float rise, float set) {
 float
 moon_radius() {
     if (SEASON == 3) return MOON_RADIUS_HEART;
+    if (SEASON == 1) return MOON_RADIUS_XMAS;
     return SEASON == 7 ? MOON_RADIUS_HALLOWEEN : MOON_RADIUS;
 }
 
@@ -1254,46 +1256,165 @@ click_star(float2 p, float U, float2 vp, float4 mouse_pos, float held, float tt)
 // Seasonal visitors
 // ---------------------------------------------------------------------------
 
-// A sleigh pulled by two reindeer, 32 columns by 9 rows, the left-most column
-// is the highest bit. One mask for the gold parts and one for the red ones
-// (the sack and the nose of the reindeer in front).
-static const uint SANTA_BODY[9] = {
-    0x00000a05u, 0x00000402u, 0x00000e07u, 0x07801e0eu, 0x0fc0f87cu,
-    0x3fe1f8fcu, 0x7ff5f8fcu, 0xfff954aau, 0xc01a8b45u };
-static const uint SANTA_RED[9] = {
-    0x00000000u, 0x03000000u, 0x07800000u, 0x00000001u, 0x00000000u,
-    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u };
+// Christmas: a sleigh with four reindeer. The sprites are drawn here cell by cell. A deer is 14
+// columns by 10 rows (two frames of running legs, the left-most column is the highest bit), the
+// sleigh 22 by 11, the sack and the red clothes in a second mask.
+static const uint XM_DEER[20] = {
+    0x00000au, 0x000006u, 0x00003fu, 0x001ffbu, 0x003ffcu, 0x001ffcu, 0x000ffcu, 0x000808u, 0x001004u, 0x002002u, 0x00000au, 0x000006u, 0x00003fu, 0x001ffbu, 0x003ffcu, 0x001ffcu, 0x000ffcu, 0x000410u, 0x000410u, 0x000630u };
+static const uint XM_SLEIGH[11] = {
+    0x000000u, 0x000000u, 0x000380u, 0x000000u, 0x000000u, 0x0ffffcu, 0x1ffffeu, 0x1ffffeu, 0x0ffffdu, 0x07fff9u, 0x19fff6u };
+static const uint XM_SACK[11] = {
+    0x000300u, 0x03c380u, 0x07e000u, 0x07e7c0u, 0x07e7c0u, 0x000000u, 0x000000u, 0x000000u, 0x000000u, 0x000000u, 0x000000u };
 
-// Christmas: the sleigh crosses the sky, bobbing a little, leaving sparkles.
+static const int XM_LEN = 100;   // columns from the back of the sleigh to the nose of the front deer
+
+// Christmas: the sleigh crosses the sky, bobbing a little, leaving twinkling dots. While the moon
+// is high it flies at the height of the moon, and inside the moon's disk it is a black silhouette
+// (the moon's light is taken away there, see g_sil); everywhere else it is lit.
 float3
-santa(float2 p, float U, float W, float H, uint ts, float fr) {
-    Event e = make_event(ts, fr, SANTA_SLOT, SANTA_CHANCE, 25.0, 10.0, 2512u);
+santa(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c, float moon_R, float moon_vis, float sky_clear) {
+    Event e = make_event(ts, fr, SANTA_SLOT, SANTA_CHANCE, 30.0, 10.0, 2512u);
     if (!e.active) return float3(0.0);
 
     float u = e.lt / e.dur;
     bool left = rnd(e.h, 3u) < 0.5;
-    float x0 = lerp(-70.0 * U, W + 2.0 * U, left ? 1.0 - u : u);
-    float y0 = H * fly_y(lerp(SANTA_Y_MIN, SANTA_Y_MAX, rnd(e.h, 4u))) + sin(e.lt * 2.2) * 2.0 * U;
-    float2 g = floor(p / U) - floor(float2(x0, y0) / U);
+    float x0 = lerp(-float(XM_LEN + 70) * U, W + 2.0 * U, left ? 1.0 - u : u);
+    // The usual band, or the height of the moon while the moon is up there.
+    float band = H * fly_y(lerp(SANTA_Y_MIN, SANTA_Y_MAX, rnd(e.h, 4u)));
+    float follow = smoothstep(0.30, 0.55, moon_c.y / H) * smoothstep(0.3, 0.7, moon_vis);
+    float y_moon = max(moon_c.y - 5.0 * U, H * fly_y(SANTA_Y_MIN));
+    float y0 = lerp(band, y_moon, follow) + sin(e.lt * 2.2) * 1.5 * U;
+    float2 cell = floor(p / U);
+    float2 g = cell - floor(float2(x0, y0) / U);
 
-    // Local column: 0 at the back of the sleigh, 31 at the nose of the front deer.
-    int lx = int(left ? 31.0 - g.x : g.x);
-    int row = 8 - int(g.y);
+    // Local column: 0 at the back of the sleigh, XM_LEN - 1 at the nose of the front deer.
+    int lx = int(left ? float(XM_LEN - 1) - g.x : g.x);
+    int gy = int(g.y);
     float3 c = float3(0.0);
-    if (lx >= 0 && lx < 32 && row >= 0 && row < 9) {
-        uint bit = 31u - uint(lx);
-        if (((SANTA_BODY[row] >> bit) & 1u) != 0u) c = float3(1.0, 0.85, 0.50) * 0.9;
-        if (((SANTA_RED[row] >> bit) & 1u) != 0u) c = float3(1.0, 0.12, 0.12);
+    bool solid = false;
+    if (lx >= 0 && lx < XM_LEN && gy >= 0 && gy < 11) {
+        float3 cream = float3(1.0, 0.85, 0.50) * 0.9;
+        if (lx < 22) {
+            // The sleigh, with Santa and the sack.
+            uint bit = uint(21 - lx);
+            int row = 10 - gy;
+            if (((XM_SLEIGH[row] >> bit) & 1u) != 0u) { c = cream; solid = true; }
+            if (((XM_SACK[row] >> bit) & 1u) != 0u) { c = float3(1.0, 0.14, 0.14); solid = true; }
+        } else if (lx >= 28) {
+            // Four reindeer, each running with its own beat.
+            int k = (lx - 28) / 18;
+            int cx = (lx - 28) - k * 18;
+            if (k < 4 && cx < 14 && gy < 10) {
+                int frame = (int(floor(e.lt * 6.0)) + k) & 1;
+                int row = 9 - gy;
+                if (((XM_DEER[frame * 10 + row] >> uint(13 - cx)) & 1u) != 0u) {
+                    c = cream * 0.95;
+                    solid = true;
+                    if (k == 3 && cx == 13 && row == 3) c = float3(1.0, 0.10, 0.10);   // Rudolph
+                }
+            }
+        }
+        // The reins: a thin line from the sleigh to the front deer.
+        if (!solid && gy == 5 && lx >= 22 && lx < 28 + 4 * 18 - 4) {
+            int cx2 = (lx - 28) - ((lx - 28) / 18) * 18;
+            if (lx < 28 || cx2 >= 14 || cx2 < 0) { c = cream * 0.45; solid = true; }
+        }
     }
-    // A trail of sparkles behind the sleigh that thins out.
-    if (lx < 0 && lx > -40 && g.y >= 0.0 && g.y <= 8.0) {
-        float fade = 1.0 + float(lx) / 40.0;
-        float2 cell = floor(p / U);
-        uint tb = uint(e.lt * 8.0);
-        uint hs = hash3(uint(int(cell.x) + 4096), uint(int(cell.y) + 4096), tb + 6000u);
-        if (rnd(hs, 0u) < 0.12 * fade) c = lerp(float3(1.0, 0.85, 0.40), float3(1.0), rnd(hs, 1u)) * fade;
+    // Rudolph's nose glows a little.
+    {
+        float nx = float(XM_LEN - 1 - 1) + 0.5;
+        float lxf = left ? float(XM_LEN - 1) - g.x : g.x;
+        float2 dn = float2(lxf + 0.5 - nx, g.y + 0.5 - 6.0);
+        if (!solid && lxf > 0.0) c += float3(1.0, 0.1, 0.1) * (0.5 * exp(-dot(dn, dn) / 5.0));
     }
-    return c * event_env(e, 1.0);
+    // A trail of tiny lights left in the sky: they stay where they were dropped, twinkle and fade.
+    if (!solid && lx < 0 && lx > -70) {
+        float fade = 1.0 + float(lx) / 70.0;
+        float wob = 4.0 + 3.0 * sin(float(lx) * 0.09 + e.lt * 0.7);
+        if (abs(g.y - wob - 1.0) < 6.0) {
+            uint hs = hash3(uint(int(cell.x) + 4096), uint(int(cell.y) + 4096), e.h);
+            if (rnd(hs, 0u) < 0.09 * fade) {
+                float tw = 0.55 + 0.45 * sin(e.lt * (3.0 + 4.0 * rnd(hs, 2u)) + 6.28 * rnd(hs, 3u));
+                c = lerp(float3(1.0, 0.85, 0.40), float3(1.0), rnd(hs, 1u)) * (fade * tw);
+            }
+        }
+    }
+
+    float env = event_env(e, 1.0) * sky_clear;
+    // Inside the moon the sleigh is a silhouette: no light of its own, and the moon behind goes dark.
+    if (solid) {
+        float d = length(cell + 0.5 - moon_c / U);
+        float sil = saturate(moon_R - d + 0.5) * smoothstep(0.1, 0.5, moon_vis) * env;
+        c *= 1.0 - sil;
+        g_sil = max(g_sil, sil);
+    }
+    return c * env;
+}
+
+// Christmas: snow crystals drifting slowly and twinkling, in three sizes. Six arms, and on each arm
+// two pairs of side branches, all drawn on the pixel grid.
+float3
+snow_crystals(float2 p, float U, float W, float H, float tt, float fade) {
+    float3 acc = float3(0.0);
+    float2 cell = floor(p / U);
+    for (int i = 0; i < 8; i++) {
+        uint hi = hash2(uint(i), 8800u);
+        int sz = i % 3;
+        float R = 4.5 + float(sz);                     // 9, 11 and 13 cells across
+        float k1 = 12.0 + floor(rnd(hi, 0u) * 20.0);   // whole number of turns per hour, so the loop is seamless
+        float k2 = 8.0 + floor(rnd(hi, 1u) * 16.0);
+        float cx = (0.08 + 0.84 * rnd(hi, 2u)) * W / U + sin(6.2831853 * k1 * tt / 3600.0 + 6.28 * rnd(hi, 3u)) * 34.0;
+        float cy = (0.50 + 0.42 * rnd(hi, 4u)) * H / U + sin(6.2831853 * k2 * tt / 3600.0 + 6.28 * rnd(hi, 5u)) * 7.0;
+        float2 g = cell - float2(floor(cx), floor(cy));
+        float r = length(g);
+        if (r > R + 0.8) continue;
+        // Fold the picture into one twelfth of the circle: along an arm, and the angle to it.
+        float a = atan2(g.y, g.x) + 3.14159265 - 1.5707963;   // an arm points straight up
+        float ad = abs(fmod(a + 0.5235988, 1.0471976) - 0.5235988);
+        float s = r * cos(ad);
+        float t = r * sin(ad);
+        float v = 0.0;
+        if (t < 0.5 && s <= R) v = 1.0;                              // the arm
+        for (int b = 0; b < 2; b++) {                                 // side branches, at 60 degrees
+            float s0 = R * (b == 0 ? 0.45 : 0.75);
+            float L = R * (b == 0 ? 0.30 : 0.22);
+            float2 q = float2(s - s0, t);
+            float pr = dot(q, float2(0.5, 0.8660254));
+            float pe = abs(q.x * 0.8660254 - q.y * 0.5);
+            if (pr >= 0.0 && pr <= L && pe < 0.5) v = 1.0;
+        }
+        if (r < 0.5) v = 1.0;
+        float tw = 0.60 + 0.40 * sin(tt * (0.9 + 1.6 * rnd(hi, 6u)) + 6.28 * rnd(hi, 7u));
+        float lvl = (0.50 + 0.14 * float(sz)) * tw;
+        acc += float3(0.78, 0.92, 1.0) * (v * lvl);
+    }
+    return acc * fade;
+}
+
+// Christmas: a few big soft discs of light high in the sky, so faint that text stays clear. Each
+// one drifts and breathes slowly, and has a rim a little brighter than its middle.
+float3
+xmas_bokeh(float2 p, float U, float W, float H, float tt, float fade) {
+    float3 acc = float3(0.0);
+    float2 pc = floor(p / U) + 0.5;
+    for (int i = 0; i < 10; i++) {
+        uint hi = hash2(uint(i), 8900u);
+        float R = 12.0 + 28.0 * rnd(hi, 0u) * rnd(hi, 1u) + 4.0 * rnd(hi, 1u);   // mostly the smaller sizes
+        float k1 = 4.0 + floor(rnd(hi, 2u) * 10.0);
+        float k2 = 6.0 + floor(rnd(hi, 3u) * 10.0);
+        float k3 = 10.0 + floor(rnd(hi, 4u) * 20.0);
+        float cx = (0.05 + 0.90 * rnd(hi, 5u)) * W / U + sin(6.2831853 * k1 * tt / 3600.0 + 6.28 * rnd(hi, 6u)) * 18.0;
+        float cy = (0.52 + 0.44 * rnd(hi, 7u)) * H / U + sin(6.2831853 * k2 * tt / 3600.0 + 6.28 * rnd(hi, 8u)) * 8.0;
+        float d = length(pc - float2(cx, cy));
+        if (d > R + 2.0) continue;
+        float body = 1.0 - smoothstep(R - 1.5, R, d);
+        float rim = exp(-pow((d - R * 0.93) / (0.07 * R + 0.6), 2.0));
+        float br = 0.75 + 0.25 * sin(6.2831853 * k3 * tt / 3600.0 + 6.28 * rnd(hi, 9u));
+        float hue = rnd(hi, 10u);
+        float3 col = hue < 0.4 ? float3(1.0, 0.85, 0.55) : (hue < 0.7 ? float3(0.70, 0.85, 1.0) : float3(1.0, 0.65, 0.70));
+        acc += col * ((0.045 * body + 0.035 * rim * body) * br);
+    }
+    return acc * fade;
 }
 
 // A point on the outline of a heart. f goes 0 to 1 once around, starting and
@@ -3232,7 +3353,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // A round with no moon: it never rises, so the halo, the washed-out stars and the moonlight
     // on the water and on the whale all go with it. The dawn is untouched.
     bool moonless = MOON_FORCE == 0
-        || (MOON_FORCE < 0 && SEASON != 3 && SEASON != 5 && SEASON != 7
+        || (MOON_FORCE < 0 && SEASON != 1 && SEASON != 3 && SEASON != 5 && SEASON != 7
             && rnd(hash2(round_n, 7300u)) < MOONLESS_CHANCE);
     if (moonless) moon_rise = 0.0;
 
@@ -3251,7 +3372,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // much the rain dims it.
     float2 moon_c = moon_centre(vp.x, vp.y, round_ph, round_n, moon_rise, moon_set);
     if (SEASON == 5) { float ey = moon_end_y() * vp.y; moon_c.y = ey + (moon_c.y - ey) * 0.88; }
-    float moon_ph = (SEASON == 5 || SEASON == 7 || SEASON == 3) ? 1.0 : moon_phase(round_n);
+    float moon_ph = (SEASON == 5 || SEASON == 7 || SEASON == 3 || SEASON == 1) ? 1.0 : moon_phase(round_n);
     float moon_R = SEASON == 5 ? HARVEST_MOON_RADIUS : moon_radius();
     float tt_moon = float(ts % 3600u) + fr;
     float2 spook = SEASON == 7 ? halloween_spook(ts, fr) : float2(0.0);   // x: the eerie mist, y: the pumpkin face
@@ -3364,7 +3485,13 @@ scene(float2 p, float2 vp, uint ts, float fr,
 
     // In front of everything, the skyline included. The sleigh flies over the roofs
     // and may cross right in front of the buildings.
-    if (SEASON == 1) fx += santa(p, U, vp.x, vp.y, ts, fr) * sky_clear;
+    if (SEASON == 1) {
+        float xm_fade = sky_clear * min(sgrowth, 1.0);
+        fx += snow_crystals(p, U, vp.x, vp.y, tt_moon, xm_fade);
+        g_moon_fx += xmas_bokeh(p, U, vp.x, vp.y, tt_moon, xm_fade);
+        fx += santa(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, moon_vis, sky_clear);
+        g_moon_fx *= 1.0 - g_sil;   // where the sleigh crosses the moon, the moon's light is taken away
+    }
     if (SEASON == 8 && FIREFLIES_IN_CITY && g_scene == 0) fx += fireflies(p, U, vp.y, ts, fr, min(sgrowth, 1.0));
     if (SEASON == 8 && (g_scene == 1 || g_scene == 3)) fx += fireflies_glow(p, U, vp.y, ts, fr, min(sgrowth, 1.0) * act_gate * (1.0 - saturate(rain_env * 4.0)));
     if (SEASON == 5) fx += susuki(p, U, vp.x, ts, fr, min(sgrowth, 1.0));

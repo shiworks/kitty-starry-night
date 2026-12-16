@@ -7,9 +7,11 @@
 A night-sky screensaver that lives *behind* your text in the [kitty](https://sw.kovidgoyal.net/kitty/) terminal.
 Stars twinkle on, a skyline grows window by window, a shooting star crosses the sky, and after a while
 everything fades out and starts over, somewhere else: a city, a country village, the sea, the mountains,
-a highway. Serves no purpose but to entertain.
+a highway. An ambient night sky to leave running behind your work.
 
-It is written in Slang and uses only kitty's custom shader feature. No browser, no extra program.
+It is written in Slang and runs on kitty's custom shader feature. A small Python script, called from `kitty.conf`
+through [`geninclude`](https://sw.kovidgoyal.net/kitty/conf/#kitty-conf), picks the season from the date.
+No browser, no resident program.
 Your text is never touched: the shader only draws on pixels that still show the plain background.
 
 > Inspired by the "Starry Night" module of After Dark. This is a from-scratch work: it contains no code or
@@ -51,7 +53,8 @@ curl -fL -o gen-season.py $BASE/gen-season.py
 chmod +x gen-season.py
 ```
 
-Then add this line to `kitty.conf` (and remove any other `custom_shaders` line):
+Then add this line to `kitty.conf`. If there is another `custom_shaders` line, only the later one takes effect;
+to use other shaders together with this one, see "Using other shaders together" below.
 
 ```
 geninclude gen-season.py
@@ -62,6 +65,22 @@ when kitty starts or the config is reloaded.
 
 A translucent window (`background_opacity` below 1) works, but dim dots are harder to see against a busy
 wallpaper. The shader makes lit pixels opaque to help.
+
+## Using other shaders together
+
+kitty reads only one `custom_shaders` line (if you write two, only the later one takes effect). To run other kitty
+shaders together with this one, such as a cursor trail or a CRT effect, add nothing to `kitty.conf`: write their names
+in `EXTRA_SHADERS` at the top of `gen-season.py`.
+
+```
+EXTRA_SHADERS = ["cursor-trail-blaze", "crt"]
+```
+
+The names are placed after this shader, and all of them are handed to kitty on one line, so the trail or the CRT
+effect shows together with the stars. A cursor trail also needs `cursor_trail 1` in `kitty.conf`. The names are those of
+the shaders that come with kitty, listed in kitty's
+[custom shaders documentation](https://sw.kovidgoyal.net/kitty/custom-shaders/).
+I checked it with the cursor trail (`cursor-trail-blaze`), `crt` and `inside-the-matrix`.
 
 ## Settings
 
@@ -105,7 +124,7 @@ at the top of `gen-season.py`.
 | Value | Season | What you get |
 |---|---|---|
 | 0 | none | |
-| 1 | Christmas | A sleigh with two reindeer (the front one has a red nose) crosses the sky |
+| 1 | Christmas | A big full moon always hangs in the sky. A sleigh with four reindeer (the front one has a red nose) crosses it, as a black silhouette against the moon. Snow crystals and soft discs of light drift high in the sky |
 | 2 | New Year | Fireworks go up all the time, a few at once |
 | 4 | Tanabata | The Milky Way, shimmering and twinkling. Orihime (pink) and Hikoboshi (cyan) drift toward each other over a round, a bridge of light is laid between them, and just before the round ends they meet |
 | 5 | Tsukimi | A huge harvest moon with the rabbit leaping across it, and swaying pampas grass at the edges |
@@ -129,28 +148,6 @@ at the top of `gen-season.py`.
 - **The aurora** is pale and slow, red at the top, and leaves before the stars go out at the end of a round. It never
   shows up while it rains.
 
-## Trying things out
-
-Waiting for a plane or an aurora to turn up is slow. If you started kitty with `geninclude gen-season.py`,
-you can set these in the shell when kitty starts:
-
-```
-STARRY_SEASON=7 kitty                      # Halloween
-STARRY_SCENE=3 kitty                       # the mountains (-1 takes turns, 0 to 4 fix one)
-STARRY_SCENE=2 STARRY_SEASON=5 kitty       # the sea under the harvest moon
-STARRY_TEST_RATE=20 kitty                  # everything that happens now and then comes 20 times as often
-STARRY_TEST_ALWAYS=1 kitty                 # every visitor comes in every slot
-STARRY_MOON=0 kitty                        # no moon in any round (1 = a moon in every round)
-```
-
-Do not start another kitty from inside one that was started like this: it inherits the variables.
-
-To check that kitty picked up an edit, compare the `Revision:` line at the top of the file:
-
-```
-grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
-```
-
 ## How it works
 
 The picture is a pure function of the pixel position and the time. It keeps no state between frames:
@@ -163,7 +160,7 @@ kitty tells a shader where the last click was, but not when. So kitty itself sta
 
 ## Contributing
 
-I am sharing this as it is. **Issues are not monitored and pull requests may go unanswered.**
+I am sharing this as it is. **Issues and pull requests may be overlooked, and I will often not be able to reply.**
 Please fork it and make it yours.
 
 ## Thanks
