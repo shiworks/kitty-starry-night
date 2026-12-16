@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-16 a   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals)
+// Revision: 2026-12-16 f   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1024,7 +1024,7 @@ float3
 moon_colour() {
     if (SEASON == 7) return float3(1.00, 0.62, 0.30);   // an orange Halloween moon
     if (SEASON == 3) return float3(0.82, 0.87, 0.97);   // a silver heart
-    if (SEASON == 1) return float3(0.85, 0.93, 1.00);   // a cold white Christmas moon
+    if (SEASON == 1) return float3(0.80, 0.89, 1.00);   // a cold, pale blue-white winter moon
     return MOON_COLOR;
 }
 
@@ -1198,6 +1198,27 @@ heart_moon(float2 g, float R, float tt) {
     return moon_colour() * lit + float3(1.0) * (0.8 * spec);
 }
 
+// The face of the Christmas moon: dark seas, a few craters and a slightly darker rim, so that it
+// reads as a ball and not as a flat disk. g is in moon radii from the centre.
+float
+xmas_moon_surface(float2 g) {
+    float r2 = dot(g, g);
+    float limb = 0.80 + 0.20 * sqrt(saturate(1.0 - r2));
+    float sea = 0.0;
+    sea += 0.20 * exp(-dot(g - float2(-0.30, 0.38), g - float2(-0.30, 0.38)) / 0.050);
+    sea += 0.17 * exp(-dot(g - float2(-0.05, 0.22), g - float2(-0.05, 0.22)) / 0.035);
+    sea += 0.15 * exp(-dot(g - float2(0.22, 0.30), g - float2(0.22, 0.30)) / 0.030);
+    sea += 0.14 * exp(-dot(g - float2(-0.38, 0.05), g - float2(-0.38, 0.05)) / 0.045);
+    sea += 0.12 * exp(-dot(g - float2(0.05, -0.05), g - float2(0.05, -0.05)) / 0.030);
+    sea += 0.10 * exp(-dot(g - float2(0.40, 0.00), g - float2(0.40, 0.00)) / 0.025);
+    float crater = 0.0;
+    crater += 0.14 * exp(-dot(g - float2(0.15, -0.45), g - float2(0.15, -0.45)) / 0.006);
+    crater += 0.12 * exp(-dot(g - float2(-0.35, -0.30), g - float2(-0.35, -0.30)) / 0.005);
+    crater += 0.10 * exp(-dot(g - float2(0.50, -0.20), g - float2(0.50, -0.20)) / 0.004);
+    crater += 0.10 * exp(-dot(g - float2(-0.10, 0.60), g - float2(-0.10, 0.60)) / 0.004);
+    return limb * (1.0 - sea - crater);
+}
+
 float3
 moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, float tt) {
     float R = moon_radius();
@@ -1217,6 +1238,7 @@ moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, fl
         float off = phase * 2.0 * R;
         float cov2 = saturate(R - length(g - float2(off, 0.0)) + 0.5);
         float body = lerp(1.0, 0.07, cov2);                     // a faint earthshine
+        if (SEASON == 1) body *= xmas_moon_surface(g / R);
         if (face > 0.0) body *= 1.0 - 0.93 * face * pumpkin_cut(g / R, tt);
         lit = lerp(glow, body, cov);
     }
@@ -1283,30 +1305,40 @@ santa(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c, flo
     float band = H * fly_y(lerp(SANTA_Y_MIN, SANTA_Y_MAX, rnd(e.h, 4u)));
     float follow = smoothstep(0.30, 0.55, moon_c.y / H) * smoothstep(0.3, 0.7, moon_vis);
     float y_moon = max(moon_c.y - 5.0 * U, H * fly_y(SANTA_Y_MIN));
-    float y0 = lerp(band, y_moon, follow) + sin(e.lt * 2.2) * 1.5 * U;
+    float y0 = lerp(band, y_moon, follow) + sin(e.lt * 0.7) * 3.0 * U;
     float2 cell = floor(p / U);
     float2 g = cell - floor(float2(x0, y0) / U);
 
     // Local column: 0 at the back of the sleigh, XM_LEN - 1 at the nose of the front deer.
     int lx = int(left ? float(XM_LEN - 1) - g.x : g.x);
     int gy = int(g.y);
+    // The team rides a wave: every deer, and the sleigh, is a little higher or lower than its
+    // neighbour, and the wave runs back from the front.
+    float wph = e.lt * 2.2;
+    float wave_at = 5.0 * sin(wph + float(lx) * 0.075);
+    int uc = lx < 22 ? 11 : (lx < 28 ? 25 : 28 + min((lx - 28) / 18, 3) * 18 + 7);
+    int off = int(floor(5.0 * sin(wph + float(uc) * 0.075) + 0.5));
+    int gyl = gy - off;
+    int off_front = int(floor(5.0 * sin(wph + float(28 + 3 * 18 + 7) * 0.075) + 0.5));
     float3 c = float3(0.0);
     bool solid = false;
-    if (lx >= 0 && lx < XM_LEN && gy >= 0 && gy < 11) {
+    if (lx >= 0 && lx < XM_LEN && gy >= -7 && gy < 19) {
         float3 cream = float3(1.0, 0.85, 0.50) * 0.9;
         if (lx < 22) {
             // The sleigh, with Santa and the sack.
             uint bit = uint(21 - lx);
-            int row = 10 - gy;
-            if (((XM_SLEIGH[row] >> bit) & 1u) != 0u) { c = cream; solid = true; }
-            if (((XM_SACK[row] >> bit) & 1u) != 0u) { c = float3(1.0, 0.14, 0.14); solid = true; }
+            int row = 10 - gyl;
+            if (row >= 0 && row < 11) {
+                if (((XM_SLEIGH[row] >> bit) & 1u) != 0u) { c = cream; solid = true; }
+                if (((XM_SACK[row] >> bit) & 1u) != 0u) { c = float3(1.0, 0.14, 0.14); solid = true; }
+            }
         } else if (lx >= 28) {
             // Four reindeer, each running with its own beat.
             int k = (lx - 28) / 18;
             int cx = (lx - 28) - k * 18;
-            if (k < 4 && cx < 14 && gy < 10) {
+            if (k < 4 && cx < 14 && gyl >= 0 && gyl < 10) {
                 int frame = (int(floor(e.lt * 6.0)) + k) & 1;
-                int row = 9 - gy;
+                int row = 9 - gyl;
                 if (((XM_DEER[frame * 10 + row] >> uint(13 - cx)) & 1u) != 0u) {
                     c = cream * 0.95;
                     solid = true;
@@ -1314,8 +1346,8 @@ santa(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c, flo
                 }
             }
         }
-        // The reins: a thin line from the sleigh to the front deer.
-        if (!solid && gy == 5 && lx >= 22 && lx < 28 + 4 * 18 - 4) {
+        // The reins: a thin line from the sleigh to the front deer, following the wave.
+        if (!solid && lx >= 22 && lx < 28 + 4 * 18 - 4 && gy == 5 + int(floor(wave_at + 0.5))) {
             int cx2 = (lx - 28) - ((lx - 28) / 18) * 18;
             if (lx < 28 || cx2 >= 14 || cx2 < 0) { c = cream * 0.45; solid = true; }
         }
@@ -1324,7 +1356,7 @@ santa(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c, flo
     {
         float nx = float(XM_LEN - 1 - 1) + 0.5;
         float lxf = left ? float(XM_LEN - 1) - g.x : g.x;
-        float2 dn = float2(lxf + 0.5 - nx, g.y + 0.5 - 6.0);
+        float2 dn = float2(lxf + 0.5 - nx, g.y + 0.5 - 6.0 - float(off_front));
         if (!solid && lxf > 0.0) c += float3(1.0, 0.1, 0.1) * (0.5 * exp(-dot(dn, dn) / 5.0));
     }
     // A trail of tiny lights left in the sky: they stay where they were dropped, twinkle and fade.
@@ -1351,41 +1383,53 @@ santa(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c, flo
     return c * env;
 }
 
+// How much the snow crystals and the soft lights are shown: only while the sleigh is out.
+float
+xmas_sky_env(uint ts, float fr) {
+    Event e = make_event(ts, fr, SANTA_SLOT, SANTA_CHANCE, 30.0, 10.0, 2512u);
+    return e.active ? event_env(e, 6.0) : 0.0;
+}
+
 // Christmas: snow crystals drifting slowly and twinkling, in three sizes. Six arms, and on each arm
 // two pairs of side branches, all drawn on the pixel grid.
 float3
 snow_crystals(float2 p, float U, float W, float H, float tt, float fade) {
     float3 acc = float3(0.0);
     float2 cell = floor(p / U);
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 12; i++) {
         uint hi = hash2(uint(i), 8800u);
         int sz = i % 3;
-        float R = 4.5 + float(sz);                     // 9, 11 and 13 cells across
+        float R = 7.5 + 2.0 * float(sz);               // 15, 19 and 23 cells across
         float k1 = 12.0 + floor(rnd(hi, 0u) * 20.0);   // whole number of turns per hour, so the loop is seamless
         float k2 = 8.0 + floor(rnd(hi, 1u) * 16.0);
         float cx = (0.08 + 0.84 * rnd(hi, 2u)) * W / U + sin(6.2831853 * k1 * tt / 3600.0 + 6.28 * rnd(hi, 3u)) * 34.0;
-        float cy = (0.50 + 0.42 * rnd(hi, 4u)) * H / U + sin(6.2831853 * k2 * tt / 3600.0 + 6.28 * rnd(hi, 5u)) * 7.0;
-        float2 g = cell - float2(floor(cx), floor(cy));
+        float cy = (0.20 + 0.58 * rnd(hi, 4u)) * H / U + sin(6.2831853 * k2 * tt / 3600.0 + 6.28 * rnd(hi, 5u)) * 10.0;
+        float2 g = cell + 0.5 - float2(cx, cy);
         float r = length(g);
-        if (r > R + 0.8) continue;
-        // Fold the picture into one twelfth of the circle: along an arm, and the angle to it.
+        if (r > R + 1.0) continue;
+        // Fold the picture into one twelfth of the circle: s along the nearest arm, t across it.
         float a = atan2(g.y, g.x) + 3.14159265 - 1.5707963;   // an arm points straight up
         float ad = abs(fmod(a + 0.5235988, 1.0471976) - 0.5235988);
         float s = r * cos(ad);
         float t = r * sin(ad);
-        float v = 0.0;
-        if (t < 0.5 && s <= R) v = 1.0;                              // the arm
-        for (int b = 0; b < 2; b++) {                                 // side branches, at 60 degrees
-            float s0 = R * (b == 0 ? 0.45 : 0.75);
-            float L = R * (b == 0 ? 0.30 : 0.22);
-            float2 q = float2(s - s0, t);
-            float pr = dot(q, float2(0.5, 0.8660254));
-            float pe = abs(q.x * 0.8660254 - q.y * 0.5);
-            if (pr >= 0.0 && pr <= L && pe < 0.5) v = 1.0;
+        float2 q = float2(s, t);
+        float d = length(float2(s - clamp(s, 0.0, R), t));    // the arm
+        // Two pairs of side branches, parallel to the neighbouring arms; the neighbour's own
+        // branches are the same shapes seen from this side of the fold.
+        for (int b = 0; b < 2; b++) {
+            float s0 = R * (b == 0 ? 0.45 : 0.72);
+            float L = R * (b == 0 ? 0.34 : 0.22);
+            float2 o1 = float2(s0, 0.0);
+            float2 d1 = float2(0.5, 0.8660254);
+            float2 o2 = s0 * d1;
+            float2 d2 = float2(1.0, 0.0);
+            d = min(d, length(q - o1 - d1 * clamp(dot(q - o1, d1), 0.0, L)));
+            d = min(d, length(q - o2 - d2 * clamp(dot(q - o2, d2), 0.0, L)));
         }
-        if (r < 0.5) v = 1.0;
+        d = min(d, max(r - 1.2, 0.0));   // a small hub
+        float v = saturate((0.85 - d) * 2.2);   // crisp lines, about a cell wide
         float tw = 0.60 + 0.40 * sin(tt * (0.9 + 1.6 * rnd(hi, 6u)) + 6.28 * rnd(hi, 7u));
-        float lvl = (0.50 + 0.14 * float(sz)) * tw;
+        float lvl = (0.70 + 0.12 * float(sz)) * tw;
         acc += float3(0.78, 0.92, 1.0) * (v * lvl);
     }
     return acc * fade;
@@ -2916,8 +2960,8 @@ countryside(float2 p, float U, float W, float H, uint ts, float fr, float bg, fl
             uint hp = hash3(uint(int(fxp)), uint(int(byp)), seed + 91u);
             if (lxp >= 2.0 && lyp >= 1.0 && rnd(hp, 0u) > 0.15) {
                 acc += float3(0.45, 0.55, 0.90) * (0.022 * sg);
-                float gl = step(0.988, rnd(hash3(uint(int(g.x)), uint(int(g.y)), 8810u + ts / 2u)));
-                acc += float3(0.85, 0.90, 1.0) * (gl * 0.55 * sg);
+                float gyl = step(0.988, rnd(hash3(uint(int(g.x)), uint(int(g.y)), 8810u + ts / 2u)));
+                acc += float3(0.85, 0.90, 1.0) * (gyl * 0.55 * sg);
                 // The moon's path on the water: a faint broken streak below the moon, wider
                 // towards us, kept dim so it does not drown the fireflies.
                 float padtop = floor(CS_PADDY_TOP * Hc);
@@ -3151,8 +3195,8 @@ mountain(float2 p, float U, float W, float H, uint ts, float fr, float cg, float
         float sy = floor(MT_STREAM_ROW * Hc + 3.0 * sin(g.x / 31.0 + float(seed % 7u)));
         if (abs(g.y - sy) < 1.6) {
             acc += float3(0.45, 0.55, 0.90) * (0.03 * sg);
-            float gl = step(0.985, rnd(hash3(uint(int(g.x)), uint(int(g.y)), 8910u + ts / 2u)));
-            acc += float3(0.85, 0.90, 1.0) * (gl * 0.55 * sg);
+            float gyl = step(0.985, rnd(hash3(uint(int(g.x)), uint(int(g.y)), 8910u + ts / 2u)));
+            acc += float3(0.85, 0.90, 1.0) * (gyl * 0.55 * sg);
             float shim = vnoise(g.y * 0.9 + tm * 0.8, 8930u);
             float path = 1.0 - smoothstep(0.0, 5.0, abs(g.x - moon_x) + (shim - 0.5) * 6.0);
             float dash = smoothstep(0.35, 0.75, vnoise(g.x * 0.35 + tm * 0.5, 8932u));
@@ -3486,7 +3530,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // In front of everything, the skyline included. The sleigh flies over the roofs
     // and may cross right in front of the buildings.
     if (SEASON == 1) {
-        float xm_fade = sky_clear * min(sgrowth, 1.0);
+        float xm_fade = sky_clear * min(sgrowth, 1.0) * xmas_sky_env(ts, fr);
         fx += snow_crystals(p, U, vp.x, vp.y, tt_moon, xm_fade);
         g_moon_fx += xmas_bokeh(p, U, vp.x, vp.y, tt_moon, xm_fade);
         fx += santa(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, moon_vis, sky_clear);

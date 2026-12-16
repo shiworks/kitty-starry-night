@@ -124,7 +124,7 @@ at the top of `gen-season.py`.
 | Value | Season | What you get |
 |---|---|---|
 | 0 | none | |
-| 1 | Christmas | A big full moon always hangs in the sky. A sleigh with four reindeer (the front one has a red nose) crosses it, as a black silhouette against the moon. Snow crystals and soft discs of light drift high in the sky |
+| 1 | Christmas | A big full moon always hangs in the sky. A sleigh with four reindeer (the front one has a red nose) crosses it, as a black silhouette against the moon. While it flies, snow crystals and soft discs of light drift high in the sky |
 | 2 | New Year | Fireworks go up all the time, a few at once |
 | 4 | Tanabata | The Milky Way, shimmering and twinkling. Orihime (pink) and Hikoboshi (cyan) drift toward each other over a round, a bridge of light is laid between them, and just before the round ends they meet |
 | 5 | Tsukimi | A huge harvest moon with the rabbit leaping across it, and swaying pampas grass at the edges |
