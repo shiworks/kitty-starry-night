@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-16 h   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
+// Revision: 2026-12-17 b   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -69,6 +69,8 @@ static int g_scene = 0;
 static float g_whale_moon = 0.0;  // how brightly the moon lights things at sea (0 = not at all)
 static float g_moon_gx = 0.0;     // where the moon is, in scene pixels from the left
 static uint g_round_n = 0u;       // which round this is, for things laid out afresh every round
+static float g_riot = 0.0;        // how rowdy the stars are in a round without a moon (1 = fully, 0 = calm)
+static float g_riot_on = 0.0;     // 1 for the whole of such a round, for things that cannot change in the middle
 static float g_round_ph = 0.35;   // how far the round has got (0..1), for things that go out late in the night
 // The light of the moon and the dawn, kept apart so that it can be
 // shaded near text; see the end of fragment_main.
@@ -95,6 +97,12 @@ static const float MOON_PHASE = -1.0;
 // chance that a round is one of them (0 = every round has its moon). The moon is
 // always there on the festival nights (Valentine, Tsukimi, Halloween). It does
 // not matter when SHOW_MOON is false: then there is never a moon.
+// When the moon stays away the stars make a racket (the countryside, the sea and the mountains).
+static const float RIOT_BRIGHT = 0.9;     // how much brighter the stars are
+static const float RIOT_TWINKLE = 0.92;   // how hard they flicker (the ordinary sky is STAR_TWINKLE)
+static const float RIOT_LAYER3 = 0.7;     // a third layer of stars, at this brightness
+static const float RIOT_BIG = 2.0;        // how many more big stars
+static const float RIOT_METEOR = 1.5;     // how many more shooting stars
 static const float MOONLESS_CHANCE = 0.20;
 // For testing: 1 = always a moon, 0 = never, -1 = as MOONLESS_CHANCE says.
 static const int MOON_FORCE = -1;
@@ -498,11 +506,11 @@ star_at(float2 p, float U, float H, uint ts, float fr, float growth) {
     // first and the sky fills up gradually; each one also fades in slowly.
     env *= saturate((growth - sqrt(rnd(h, 9u))) * STAR_JOIN_SOFTNESS);
     // Quick shimmer, a new random brightness ten times a second.
-    uint tick = ts * 10u + uint(fr * 10.0);
-    env *= lerp(1.0, rnd(hash2(h, tick)), STAR_TWINKLE);
+    uint tick = g_riot > 0.0 ? ts * 18u + uint(fr * 18.0) : ts * 10u + uint(fr * 10.0);
+    env *= lerp(1.0, rnd(hash2(h, tick)), lerp(STAR_TWINKLE, RIOT_TWINKLE, g_riot));
     float3 col = STAR_TINT * float3(0.85 + 0.15 * rnd(hn, 3u), 0.85 + 0.15 * rnd(hn, 4u), 0.85 + 0.15 * rnd(hn, 5u));
     float mag = 0.55 + 0.45 * rnd(hn, 6u);
-    return col * (mag * env);
+    return col * (mag * env * (1.0 + RIOT_BRIGHT * g_riot));
 }
 
 // ---------------------------------------------------------------------------
@@ -595,7 +603,7 @@ shooting_star(float2 p, float U, float W, float H, uint ts, float fr, float gate
     // Otherwise, now and then, at a random time within each period.
     uint P = fast_slot(uint(SHOOTING_STAR_PERIOD), 4.0);
     uint h = hash2(ts / P, 9001u);
-    if (rnd(h, 0u) > 0.85) return float3(0.0);
+    if (rnd(h, 0u) > 1.0 - 0.15 * lerp(1.0, RIOT_METEOR, g_riot_on)) return float3(0.0);
     float t0 = rnd(h, 2u) * (float(P) - 3.0);      // start, seconds into this period
     return streak(p, U, W, H, h, float(ts % P) + fr - t0, 0.0, 0.0) * gate;
 }
@@ -1028,11 +1036,26 @@ moon_colour() {
     return MOON_COLOR;
 }
 
-// How much the stars around the moon are washed out: 0 = untouched, 1 = gone.
+// How much of a cell of the moon's disk is lit. g is the cell's offset from the centre in cells, R
+// the radius and ph how full the moon is (1 = full, about 0.5 = half, near 0 = a thin crescent).
+// The edge between light and dark is half of an ellipse, as on a real ball lit from the side; the
+// lit side is the left one.
 float
-moon_wash(float2 p, float U, float2 c, float R, float strength) {
-    float dist = length(floor(p / U) + 0.5 - c / U);
-    float body = strength > 0.0 ? saturate(R - dist + 0.5) : 0.0;   // nothing shows through the moon itself
+moon_lit(float2 g, float R, float ph) {
+    float c = 2.0 * ph - 1.0;
+    float yr = g.y / R;
+    float xt = R * c * sqrt(saturate(1.0 - yr * yr));
+    return saturate(xt - g.x + 0.5);
+}
+
+// How much the stars around the moon are washed out: 0 = untouched, 1 = gone. The dark part of
+// the moon hides the stars only half as much as the lit part, so that a crescent does not look
+// like a filled-in disk.
+float
+moon_wash(float2 p, float U, float2 c, float R, float strength, float ph) {
+    float2 g = floor(p / U) + 0.5 - c / U;
+    float dist = length(g);
+    float body = strength > 0.0 ? saturate(R - dist + 0.5) * lerp(0.5, 1.0, moon_lit(g, R, ph)) : 0.0;
     return max(body, strength * (1.0 - smoothstep(R * 1.2, R * 4.5, dist)));
 }
 
@@ -1241,10 +1264,8 @@ moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, fl
     float glow = 0.10 * (1.0 - smoothstep(R, R * 2.4, dist));      // a soft glow around it
     float lit = glow;
     if (cov > 0.0) {
-        // The dark part is a second disk of the same size, slid to the right.
-        float off = phase * 2.0 * R;
-        float cov2 = saturate(R - length(g - float2(off, 0.0)) + 0.5);
-        float body = lerp(1.0, 0.07, cov2);                     // a faint earthshine
+        // The lit part ends at an ellipse (see moon_lit); the rest keeps a faint earthshine.
+        float body = lerp(0.07, 1.0, moon_lit(g, R, phase));
         if (SEASON != 7) body *= moon_surface(g / R, R);
         if (face > 0.0) body *= 1.0 - 0.93 * face * pumpkin_cut(g / R, tt);
         lit = lerp(glow, body, cov);
@@ -2547,7 +2568,9 @@ sea_water(float2 p, float U, float W, float H, uint ts, float fr,
         for (int k = -1; k <= 1; k++) {
             float yy = gy2 + float(k);
             if (yy < gh) continue;
-            refl = max(refl, star_at(float2(p.x + off, (yy + 0.5) * U), U, H, ts, fr, sg));
+            float2 pr = float2(p.x + off, (yy + 0.5) * U);
+            refl = max(refl, star_at(pr, U, H, ts, fr, sg));
+            refl = max(refl, star_at(pr + float2(137.0, 59.0), U, H, ts, fr, sg) * 0.7);
         }
         acc += refl * (0.45 * sdim);
     }
@@ -2929,7 +2952,7 @@ big_stars(float2 p, float U, uint ts, float fr, float vis) {
     float2 g = floor(p / U);
     float2 cell = floor(g / CELL);
     uint hc = hash3(uint(int(cell.x) + 1024), uint(int(cell.y) + 1024), 8820u);
-    if (rnd(hc, 0u) > 0.34) return float3(0.0);
+    if (rnd(hc, 0u) > 0.34 * lerp(1.0, RIOT_BIG, g_riot)) return float3(0.0);
     float2 pos = cell * CELL + float2(4.0 + floor(rnd(hc, 1u) * 18.0), 4.0 + floor(rnd(hc, 2u) * 18.0));
     float2 d = g - pos;
     float r1 = abs(d.x) + abs(d.y);
@@ -2944,7 +2967,7 @@ big_stars(float2 p, float U, uint ts, float fr, float vis) {
     else if (large && r1 == 3.0 && (d.x == 0.0 || d.y == 0.0)) a = 0.15;
     float3 tint = lerp(float3(0.85, 0.92, 1.0), float3(1.0, 0.90, 0.70), step(0.7, rnd(hc, 6u)));
     float join = saturate((vis - rnd(hc, 7u) * 0.9) * 8.0);
-    return tint * (a * tw * (large ? 1.0 : 0.75) * join);
+    return tint * (a * tw * (large ? 1.0 : 0.75) * join * (1.0 + 0.5 * g_riot));
 }
 
 // Everything the countryside adds besides stars and the sky. covered is set where a hill is
@@ -3418,6 +3441,10 @@ scene(float2 p, float2 vp, uint ts, float fr,
         || (MOON_FORCE < 0 && SEASON != 1 && SEASON != 3 && SEASON != 5 && SEASON != 7
             && rnd(hash2(round_n, 7300u)) < MOONLESS_CHANCE);
     if (moonless) moon_rise = 0.0;
+    // Without the moon the stars of the countryside, the sea and the mountains riot, and calm down
+    // again as the dawn comes.
+    g_riot_on = (moonless && (g_scene == 1 || g_scene == 2 || g_scene == 3)) ? 1.0 : 0.0;
+    g_riot = g_riot_on * (1.0 - smoothstep(0.76, FADE_START + 0.03, g_round_ph));
 
     float cyc_ph = (BUILDUP_PERIOD > 0u) ? round_ph : (float(ts % 300u) + fr) / 300.0;
 
@@ -3447,7 +3474,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     float moon_base = min(sgrowth, 1.0) * moon_rise * (1.0 - 0.35 * moon_set);
     float moon_vis = moon_base * (1.0 - RAIN_MOON_DIM * saturate(rain_env));
     float star_dim = (SHOW_MOON || SEASON == 5)
-        ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis) : 1.0;
+        ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis, moon_ph) : 1.0;
     star_dim *= (1.0 - STAR_RAIN_DIM * saturate(rain_env)) * (1.0 - 0.45 * glow);
     if (g_scene == 4) star_dim *= HW_STAR_DIM;
     float sky_clear = (1.0 - saturate(rain_env)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
@@ -3513,11 +3540,12 @@ scene(float2 p, float2 vp, uint ts, float fr,
     if (!covered) {
         if (SHOW_THUNDER && rain_env > 0.0) fx += thunder(p, vp.x, vp.y, ts, fr, rain_env);
         fx += star_at(p, U, vp.y, ts, fr, sgrowth) * star_dim;
-        if (g_scene == 1 || g_scene == 3) {
+        if (g_scene == 1 || g_scene == 2 || g_scene == 3) {
             // Far from the city lights: twice the stars, and some big ones.
             fx += star_at(p + float2(137.0, 59.0), U, vp.y, ts, fr, sgrowth) * (0.7 * star_dim);
             fx += big_stars(p, U, ts, fr, min(sgrowth, 1.0)) * star_dim;
         }
+        if (g_riot > 0.0) fx += star_at(p + float2(311.0, 173.0), U, vp.y, ts, fr, sgrowth) * (RIOT_LAYER3 * g_riot * star_dim);
         if (SHOW_SHOOTING_STAR) fx += shooting_star(p, U, vp.x, vp.y, ts, fr, sky_clear);
         fx += command_star(p, U, vp.x, vp.y, ts, fr, cmd_running, cmd_age);
         if (SHOW_PLANE) fx += airplane(p, U, vp.x, vp.y, ts, fr) * sky_clear;
