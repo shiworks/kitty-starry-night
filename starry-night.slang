@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-17 b   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
+// Revision: 2026-12-17 c   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1255,13 +1255,16 @@ moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, fl
     float2 g = floor(p / U) + 0.5 - c / U;   // scene pixels from the centre, to a fraction of a pixel
     if (face > 0.3) g.x += frac(tt * 9.0) < 0.5 ? 1.0 : -1.0;   // the pumpkin shakes with laughter
     float dist = length(g);
-    if (dist > R * 2.4) return float3(0.0);
+    if (dist > R * 2.9) return float3(0.0);
     if (SEASON == 3) return heart_moon(g, R, tt) * vis;
     float phase = round_n_phase;
     // The edges are blended by how much of the cell is covered, so that the moon glides instead
     // of stepping from cell to cell.
     float cov = saturate(R - dist + 0.5);
-    float glow = 0.10 * (1.0 - smoothstep(R, R * 2.4, dist));      // a soft glow around it
+    // The soft glow around it follows the phase: weaker for a thinner moon, and drifting towards the
+    // lit side (the left), so that a crescent does not sit in a round halo. A full moon is as before.
+    float2 gc = g - float2(-0.45 * R * (1.0 - phase), 0.0);
+    float glow = 0.10 * (0.25 + 0.75 * phase) * (1.0 - smoothstep(R, R * 2.4, length(gc)));
     float lit = glow;
     if (cov > 0.0) {
         // The lit part ends at an ellipse (see moon_lit); the rest keeps a faint earthshine.
