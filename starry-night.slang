@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-17 c   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
+// Revision: 2026-12-17 e   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1036,15 +1036,24 @@ moon_colour() {
     return MOON_COLOR;
 }
 
+// Where the edge between light and dark lies at height yr (in radii) for a moon that is c full
+// (1 = full, 0 = half, -1 = new): half of an ellipse, as on a ball lit from the side, but tilted
+// a little and not quite smooth, because the real edge runs over mountains and craters. A full
+// moon has none of that.
+float
+moon_edge(float yr, float c, float R) {
+    float flat = 1.0 - c * c;
+    float xt = R * c * sqrt(saturate(1.0 - yr * yr));
+    xt += R * flat * (0.12 * yr + 0.022 * (sin(yr * 9.0 + 1.3) + 0.3 * sin(yr * 21.0 + 0.4)));
+    return xt;
+}
+
 // How much of a cell of the moon's disk is lit. g is the cell's offset from the centre in cells, R
 // the radius and ph how full the moon is (1 = full, about 0.5 = half, near 0 = a thin crescent).
-// The edge between light and dark is half of an ellipse, as on a real ball lit from the side; the
-// lit side is the left one.
+// The lit side is the left one.
 float
 moon_lit(float2 g, float R, float ph) {
-    float c = 2.0 * ph - 1.0;
-    float yr = g.y / R;
-    float xt = R * c * sqrt(saturate(1.0 - yr * yr));
+    float xt = moon_edge(g.y / R, 2.0 * ph - 1.0, R);
     return saturate(xt - g.x + 0.5);
 }
 
@@ -1255,16 +1264,19 @@ moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, fl
     float2 g = floor(p / U) + 0.5 - c / U;   // scene pixels from the centre, to a fraction of a pixel
     if (face > 0.3) g.x += frac(tt * 9.0) < 0.5 ? 1.0 : -1.0;   // the pumpkin shakes with laughter
     float dist = length(g);
-    if (dist > R * 2.9) return float3(0.0);
+    if (dist > R * 2.4) return float3(0.0);
     if (SEASON == 3) return heart_moon(g, R, tt) * vis;
     float phase = round_n_phase;
     // The edges are blended by how much of the cell is covered, so that the moon glides instead
     // of stepping from cell to cell.
     float cov = saturate(R - dist + 0.5);
-    // The soft glow around it follows the phase: weaker for a thinner moon, and drifting towards the
-    // lit side (the left), so that a crescent does not sit in a round halo. A full moon is as before.
-    float2 gc = g - float2(-0.45 * R * (1.0 - phase), 0.0);
-    float glow = 0.10 * (0.25 + 0.75 * phase) * (1.0 - smoothstep(R, R * 2.4, length(gc)));
+    // The soft glow around it follows the shape of the lit part: for a pixel outside the disk, look
+    // at the point of the rim that is nearest to it and ask how lit that point is. The dark side
+    // of a crescent hardly glows. A full moon is as before.
+    float2 q = dist > 0.001 ? g * (R / dist) : float2(0.0);
+    float2 qi = q * 0.70;                      // a little inside the rim: is there light there?
+    float w = smoothstep(-0.25 * R, 0.25 * R, moon_edge(qi.y / R, 2.0 * phase - 1.0, R) - qi.x);
+    float glow = 0.10 * (0.35 + 0.65 * phase) * (0.15 + 0.85 * w) * (1.0 - smoothstep(R, R * 2.4, dist));
     float lit = glow;
     if (cov > 0.0) {
         // The lit part ends at an ellipse (see moon_lit); the rest keeps a faint earthshine.
