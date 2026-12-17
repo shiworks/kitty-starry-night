@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-17 e   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
+// Revision: 2026-12-17 h   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -103,6 +103,7 @@ static const float RIOT_TWINKLE = 0.92;   // how hard they flicker (the ordinary
 static const float RIOT_LAYER3 = 0.7;     // a third layer of stars, at this brightness
 static const float RIOT_BIG = 2.0;        // how many more big stars
 static const float RIOT_METEOR = 1.5;     // how many more shooting stars
+static const float MOON_EARTHSHINE = 0.03;   // how faintly the dark part of a crescent shows (0 = not at all)
 static const float MOONLESS_CHANCE = 0.20;
 // For testing: 1 = always a moon, 0 = never, -1 = as MOONLESS_CHANCE says.
 static const int MOON_FORCE = -1;
@@ -1053,8 +1054,10 @@ moon_edge(float yr, float c, float R) {
 // The lit side is the left one.
 float
 moon_lit(float2 g, float R, float ph) {
-    float xt = moon_edge(g.y / R, 2.0 * ph - 1.0, R);
-    return saturate(xt - g.x + 0.5);
+    float c = 2.0 * ph - 1.0;
+    float xt = moon_edge(g.y / R, c, R);
+    float soft = 1.0 + 2.0 * (1.0 - c * c);   // the edge between light and dark is soft, most of all near half
+    return saturate((xt - g.x) / soft + 0.5);
 }
 
 // How much the stars around the moon are washed out: 0 = untouched, 1 = gone. The dark part of
@@ -1264,7 +1267,7 @@ moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, fl
     float2 g = floor(p / U) + 0.5 - c / U;   // scene pixels from the centre, to a fraction of a pixel
     if (face > 0.3) g.x += frac(tt * 9.0) < 0.5 ? 1.0 : -1.0;   // the pumpkin shakes with laughter
     float dist = length(g);
-    if (dist > R * 2.4) return float3(0.0);
+    if (dist > R * 2.7) return float3(0.0);
     if (SEASON == 3) return heart_moon(g, R, tt) * vis;
     float phase = round_n_phase;
     // The edges are blended by how much of the cell is covered, so that the moon glides instead
@@ -1276,11 +1279,11 @@ moon(float2 p, float U, float2 c, float round_n_phase, float vis, float face, fl
     float2 q = dist > 0.001 ? g * (R / dist) : float2(0.0);
     float2 qi = q * 0.70;                      // a little inside the rim: is there light there?
     float w = smoothstep(-0.25 * R, 0.25 * R, moon_edge(qi.y / R, 2.0 * phase - 1.0, R) - qi.x);
-    float glow = 0.10 * (0.35 + 0.65 * phase) * (0.15 + 0.85 * w) * (1.0 - smoothstep(R, R * 2.4, dist));
+    float glow = 0.10 * (0.35 + 0.65 * phase) * (0.15 + 0.85 * w) * (1.0 - smoothstep(R, R * 2.4, length(g - float2(-0.25 * R * sqrt(1.0 - phase), 0.0))));
     float lit = glow;
     if (cov > 0.0) {
         // The lit part ends at an ellipse (see moon_lit); the rest keeps a faint earthshine.
-        float body = lerp(0.07, 1.0, moon_lit(g, R, phase));
+        float body = lerp(MOON_EARTHSHINE, 1.0, moon_lit(g, R, phase));
         if (SEASON != 7) body *= moon_surface(g / R, R);
         if (face > 0.0) body *= 1.0 - 0.93 * face * pumpkin_cut(g / R, tt);
         lit = lerp(glow, body, cov);
@@ -3591,10 +3594,12 @@ scene(float2 p, float2 vp, uint ts, float fr,
     // In front of everything, the skyline included. The sleigh flies over the roofs
     // and may cross right in front of the buildings.
     if (SEASON == 1) {
-        float xm_fade = sky_clear * min(sgrowth, 1.0) * xmas_sky_env(ts, fr);
+        // They go as soon as the rain starts (like the aurora), not only when the clouds are thick.
+        float xm_clear = min(sky_clear, 1.0 - saturate(rain_env * 4.0));
+        float xm_fade = xm_clear * min(sgrowth, 1.0) * xmas_sky_env(ts, fr);
         fx += snow_crystals(p, U, vp.x, vp.y, tt_moon, xm_fade);
         g_moon_fx += xmas_bokeh(p, U, vp.x, vp.y, tt_moon, xm_fade);
-        fx += santa(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, moon_vis, sky_clear);
+        fx += santa(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, moon_vis, xm_clear);
         g_moon_fx *= 1.0 - g_sil;   // where the sleigh crosses the moon, the moon's light is taken away
     }
     if (SEASON == 8 && FIREFLIES_IN_CITY && g_scene == 0) fx += fireflies(p, U, vp.y, ts, fr, min(sgrowth, 1.0));
