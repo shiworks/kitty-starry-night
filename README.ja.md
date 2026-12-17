@@ -43,7 +43,7 @@ kitty のカスタムシェーダー（Slang）で動きます。日付から季
 ```
 mkdir -p ~/.config/kitty/shaders
 cd ~/.config/kitty
-BASE=https://raw.githubusercontent.com/Sharp-Coder6989/kitty-starry-night/main
+BASE=https://raw.githubusercontent.com/shiworks/kitty-starry-night/main
 curl -fL -o shaders/starry-night.slang $BASE/starry-night.slang
 curl -fL -o shaders/click-star.slang $BASE/click-star.slang
 curl -fL -o gen-season.py $BASE/gen-season.py
@@ -92,7 +92,7 @@ EXTRA_SHADERS = ["cursor-trail-blaze", "crt"]
 | `SHOW_MOON`、`SHOW_SHOOTING_STAR`、`SHOW_PLANE`、`SHOW_AURORA`、`SHOW_RAIN`、`SHOW_THUNDER`、`SHOW_FIREWORKS`、`SHOW_FLASHER`、`SHOW_WHALE` | 月、流れ星、飛行機、オーロラ、雨、雷、花火、ビルの赤い点滅（海では灯台）、クジラとイルカ（海だけ）を、`true` / `false` で出し分け |
 | `COMMAND_STAR` | コマンドが終わったら流れ星（シェル統合が必要。どのコマンドでも出ます） |
 | `MOON_PHASE` | `0` 新月、`1` 満月、`-1` ラウンドごとに違う形 |
-| `MOONLESS_CHANCE` | 月が出ない回の確率（`0.20` で5回に1回、`0` で毎回月あり） |
+| `MOONLESS_CHANCE` | 月が出ない回の確率（`0.20` で5回に1回、`0` で毎回月あり）。その夜は、田舎・海・山の星が明るく、強くまたたく |
 
 時間、大きさ、色は、その下の「Tunables」にあります。物が飛ぶ高さ（`SANTA_Y_MIN`、`FIREWORK_Y_MAX` など）もここです。
 

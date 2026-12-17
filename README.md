@@ -46,7 +46,7 @@ Three files, and one line in `kitty.conf`. In a terminal:
 ```
 mkdir -p ~/.config/kitty/shaders
 cd ~/.config/kitty
-BASE=https://raw.githubusercontent.com/Sharp-Coder6989/kitty-starry-night/main
+BASE=https://raw.githubusercontent.com/shiworks/kitty-starry-night/main
 curl -fL -o shaders/starry-night.slang $BASE/starry-night.slang
 curl -fL -o shaders/click-star.slang $BASE/click-star.slang
 curl -fL -o gen-season.py $BASE/gen-season.py
@@ -96,7 +96,7 @@ Edit the numbers, save, and reload.
 | `SHOW_MOON`, `SHOW_SHOOTING_STAR`, `SHOW_PLANE`, `SHOW_AURORA`, `SHOW_RAIN`, `SHOW_THUNDER`, `SHOW_FIREWORKS`, `SHOW_FLASHER`, `SHOW_WHALE` | `true` / `false` for each thing in the sky (the flasher is the red light on a rooftop, or the lighthouse at sea; the whale and the dolphins only appear at sea) |
 | `COMMAND_STAR` | A shooting star when a command finishes (needs shell integration; every command counts) |
 | `MOON_PHASE` | `0` new moon, `1` full moon, `-1` a different phase every round |
-| `MOONLESS_CHANCE` | The chance that a round has no moon at all (`0.20` = one round in five; `0` = always a moon) |
+| `MOONLESS_CHANCE` | The chance that a round has no moon at all (`0.20` = one round in five; `0` = always a moon). On those nights the stars in the countryside, the sea and the mountains get brighter and flicker harder |
 
 Timing, sizes and colors live in the "Tunables" section right below, including the heights at which
 things fly (`SANTA_Y_MIN`, `FIREWORK_Y_MAX` and so on).
