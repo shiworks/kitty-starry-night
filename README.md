@@ -125,12 +125,12 @@ at the top of `gen-season.py`.
 |---|---|---|
 | 0 | none | |
 | 1 | Christmas | A big full moon always hangs in the sky. A sleigh with four reindeer (the front one has a red nose) crosses it, as a black silhouette against the moon. While it flies, snow crystals and soft discs of light drift high in the sky |
-| 2 | New Year | Fireworks go up all the time, a few at once |
+| 2 | New Year | Big shells climb with a glowing trail and open into streaked balls, several at once |
 | 4 | Tanabata | The Milky Way, shimmering and twinkling. Orihime (pink) and Hikoboshi (cyan) drift toward each other over a round, a bridge of light is laid between them, and just before the round ends they meet |
 | 5 | Tsukimi | A huge harvest moon with the rabbit leaping across it, and swaying pampas grass at the edges |
 | 6 | Sakura | Tiny pink flowers drift down, and blossoming branches reach into the top corners |
 | 7 | Halloween | A big orange full moon, bats, a witch on her broom, and a vampire. While they are about, a violet and green mist drifts low in the sky, the moon carves itself a laughing jack-o'-lantern face, and bats circle round it |
-| 8 | Summer | A fireworks festival with a finale and big shells, a meteor shower whose meteors are marked with small plus signs and crosses, and slowly blinking fireflies in the countryside and the mountains |
+| 8 | Summer | A fireworks festival: shells whistle up from behind the skyline and open into big streaked balls (some with two colours, some golden willows), ending in a crowded finale; a meteor shower whose meteors are marked with small plus signs and crosses, and slowly blinking fireflies in the countryside and the mountains |
 
 ### The sky
 

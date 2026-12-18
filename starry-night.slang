@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-18 a   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
+// Revision: 2026-12-18 d   (Sakura: gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things go as soon as rain starts)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -226,6 +226,12 @@ static const float FLY_TOP = 0.70;     // the highest
 static const uint FESTIVAL_SLOT = 600u;
 static const float FESTIVAL_CHANCE = 0.50;
 static const float FINALE_SECONDS = 14.0;
+// The big shells of the festival (and of New Year): a shell climbs for GRAND_RISE seconds with
+// a trail, then opens into a ball of long streaks that sag and fade over GRAND_LIFE seconds.
+static const float GRAND_RISE = 1.0;
+static const float GRAND_LIFE = 3.6;
+static const float GRAND_INTERVAL = 1.1;      // seconds between shells at the festival
+static const uint GRAND_SPARKS = 120u;
 // Summer: a meteor shower now and then, a new shooting star every METEOR_INTERVAL seconds.
 static const uint METEOR_SLOT = 600u;
 static const float METEOR_CHANCE = 0.40;
@@ -287,7 +293,8 @@ static const float VALENTINE_CHANCE = 0.35; // chance per slot
 static const float HEART_SCALE = 2.6;       // size of the heart
 
 // Seasonal layers: how often they come, and a few sizes.
-static const float PETAL_DENSITY = 0.35;     // Sakura: how many columns have a petal (0 to 1)
+static const float PETAL_DENSITY = 0.35;     // Sakura: how many petals there are (0 to 1)
+static const float PETAL_WIND = 1.0;         // Sakura: how hard the gusts blow (0 = no wind)
 
 static const float3 AURORA_LOW = float3(0.20, 1.00, 0.50);
 static const float3 AURORA_MID = float3(0.95, 0.30, 0.75);    // pink, where the green gives way
@@ -968,6 +975,90 @@ burst(float2 p, float U, float W, float H, float age, uint hb, float bigp) {
     return acc;
 }
 
+// A big shell. age counts from the launch: first a bright point climbs from behind the
+// skyline, wobbling a little, with a trail that cools from white to orange; then it opens into
+// a ball of streaks. Three kinds: a plain chrysanthemum, one with two colours, and a golden
+// willow whose streaks hang and sag for a long time. sc scales the size (1 = about a fifth of
+// the window height across). In the mountains the town is out of sight: only a flash remains.
+static const float3 GRAND_COLORS[6] = {
+    float3(1.00, 0.78, 0.30), float3(1.00, 0.35, 0.40), float3(0.35, 0.90, 1.00),
+    float3(0.50, 1.00, 0.55), float3(0.80, 0.50, 1.00), float3(1.00, 0.55, 0.22) };
+
+float3
+burst_grand(float2 p, float U, float W, float H, float age, uint hb, float sc) {
+    if (age < 0.0 || age > GRAND_RISE + GRAND_LIFE) return float3(0.0);
+    if (g_scene == 3) return burst(p, U, W, H, age - GRAND_RISE, hb, 0.4);
+    float cx = W * (0.12 + 0.76 * rnd(hb, 0u));
+    float cy = H * fly_y(lerp(0.46, 0.66, rnd(hb, 1u)));
+    float2 g = floor(p / U);
+    float3 acc = float3(0.0);
+
+    if (age < GRAND_RISE) {
+        // The climb. It starts behind the skyline and slows as it goes.
+        float y0 = H * (g_scene == 2 ? SEA_HORIZON + 0.005 : max(0.10, scene_floor() - 0.12));
+        if (abs(p.x - cx) > 6.0 * U || p.y < y0 - U || p.y > cy + U) return float3(0.0);
+        float tau = age / GRAND_RISE;
+        for (int i = 0; i < 12; i++) {
+            float t2 = tau - float(i) * 0.028;
+            if (t2 < 0.0) break;
+            float e = 1.0 - (1.0 - t2) * (1.0 - t2);
+            float2 pos = float2(cx + sin(t2 * 17.0 + float(hb % 7u)) * 1.6 * U, lerp(y0, cy, e));
+            if (all(g == floor(pos / U))) {
+                float k = float(i) / 12.0;
+                float3 hot = lerp(float3(1.0, 0.95, 0.80), float3(1.0, 0.55, 0.20), saturate(k * 1.6));
+                acc = max(acc, hot * ((1.0 - k) * (1.0 - k) * (0.55 + 0.45 * (1.0 - tau))));
+            }
+        }
+        return acc;
+    }
+
+    float ba = age - GRAND_RISE;
+    float kind = rnd(hb, 6u);
+    bool willow = kind > 0.78;
+    bool two = kind > 0.45 && !willow;
+    float life = willow ? GRAND_LIFE : GRAND_LIFE * 0.8;
+    if (ba > life) return float3(0.0);
+    float Rmax = sc * H * (0.10 + 0.07 * rnd(hb, 2u)) / U;      // in scene pixels
+    float2 c0 = floor(float2(cx, cy) / U) + 0.5;
+    float2 d = g + 0.5 - c0;
+    float dist = length(d);
+    if (dist > Rmax * 2.3) return float3(0.0);
+
+    float3 col = willow ? GRAND_COLORS[0] : GRAND_COLORS[hash2(hb, 3u) % 6u];
+    float3 col2 = GRAND_COLORS[hash2(hb, 4u) % 6u];
+    float fadeb = pow(saturate(1.0 - ba / life), 1.3);
+    // A faint glow of the shell's colour over the sky around it.
+    acc += col * (0.10 * fadeb * fadeb * (1.0 - smoothstep(0.0, Rmax * 2.2, dist)));
+    // A white flash where it opens.
+    if (ba < 0.18) acc += float3(1.0) * (exp(-dot(d, d) / (Rmax * Rmax * 0.012 + 1.0)) * (1.0 - ba / 0.18));
+
+    float r = Rmax * (1.0 - exp(-ba * (willow ? 2.0 : 2.8)));
+    float fall = (willow ? 16.0 : 5.0) * ba * ba * sc;
+    float2 dd = d + float2(0.0, fall);                 // undo the sag, to find the streak
+    float step_a = 6.2831853 / float(GRAND_SPARKS);
+    int s0 = int(floor(atan2(dd.y, dd.x) / step_a + 0.5));
+    float tailv = (willow ? 0.55 : 0.30) * Rmax * exp(-ba * (willow ? 0.7 : 1.4)) + 2.0;
+    float ntw = floor(ba * 14.0);
+    for (int k = -2; k <= 2; k++) {
+        int s = s0 + k;
+        uint sm = uint((s % int(GRAND_SPARKS) + int(GRAND_SPARKS)) % int(GRAND_SPARKS));
+        float a = (float(s) + 0.4 * (rnd(hb, 10u + sm) - 0.5)) * step_a;
+        float rr = r * (0.55 + 0.45 * rnd(hb, 300u + sm));
+        float2 dir = float2(cos(a), sin(a));
+        float2 head = dir * rr;
+        float2 tail = dir * max(rr - tailv * (0.5 + 0.5 * rnd(hb, 600u + sm)), 0.0) + float2(0.0, willow ? 0.20 * fall : 0.0);
+        float2 sg = head - tail;
+        float hh = saturate(dot(dd - tail, sg) / max(dot(sg, sg), 0.001));
+        float dl = length(dd - tail - sg * hh);
+        float cov = 1.0 - smoothstep(0.45, 0.95, dl);
+        if (cov <= 0.0) continue;
+        float tw = lerp(1.0, 0.55 + 0.45 * rnd(hash2(hb, sm), uint(ntw) + 77u), saturate(ba / life * 1.5));
+        float3 cc = (two && sm % 3u == 0u) ? col2 : col;
+        acc = max(acc, cc * (cov * (0.25 + 0.75 * hh) * fadeb * tw));
+    }
+    return acc;
+}
+
 float3
 fireworks(float2 p, float U, float W, float H, float lt, uint h) {
     float interval = 3.0;
@@ -976,20 +1067,20 @@ fireworks(float2 p, float U, float W, float H, float lt, uint h) {
     return burst(p, U, W, H, age, hash2(h, uint(k) + 100u), BIG_FIREWORK_CHANCE);
 }
 
-// New Year: a burst every 0.8 seconds, so two or three are in the sky at once.
-// The pattern repeats every hour, and 3600 is a whole number of 0.8 s steps,
+// New Year: a big shell every 0.9 seconds, so several are in the sky at once.
+// The pattern repeats every hour, and 3600 is a whole number of 0.9 s steps,
 // so the join cannot be seen.
 float3
 new_year_fireworks(float2 p, float U, float W, float H, uint ts, float fr) {
-    float interval = 0.8;
+    float interval = 0.9;
     float tt = float(ts % 3600u) + fr;
     float k0 = floor(tt / interval);
     float3 acc = float3(0.0);
-    for (int j = 0; j < 4; j++) {
+    for (int j = 0; j < 6; j++) {
         float k = k0 - float(j);
         float age = tt - k * interval;
-        uint n = uint(k + 4500.0) % 4500u;
-        acc += burst(p, U, W, H, age, hash2(0x4E59u, n + 100u), BIG_FIREWORK_CHANCE * 0.5);
+        uint n = uint(k + 4000.0) % 4000u;
+        acc += burst_grand(p, U, W, H, age, hash2(0x4E59u, n + 100u), 0.85);
     }
     return acc;
 }
@@ -1817,36 +1908,132 @@ susuki(float2 p, float U, float W, uint ts, float fr, float vis) {
     return acc * vis;
 }
 
-// Sakura: tiny five-pixel flowers sway down from the top in thin columns, in
-// front of everything. They turn between a plus and an X as they fall, and are
-// clearly pink, so they cannot be mistaken for stars.
+// Sakura: flowers fall in front of everything, and now and then a gust sweeps them up and
+// to the right along a wavy ribbon. Three depths: a few big soft flowers near the edges of the
+// window, the five-pixel flowers (they turn between a plus and an X; some shine white-pink,
+// some sink into violet), and far away single dots.
+// Everything is a pure function of the clock. A petal lives a whole number of seconds that
+// divides an hour, and a gust is carried as "how much the wind has moved it since it appeared",
+// so nothing jumps when a petal starts again or when the hour turns.
+static const float PETAL_GUST_SKIP = 0.45;   // share of minutes with no gust at all
+
+// The wind a petal has felt since t0, as (how far it has been pushed, how fast it is pushed now).
+// One gust may rise each minute, over about 22 seconds, and each has its own strength.
+float2
+petal_gust(float tt, float t0) {
+    float2 r = float2(0.0);
+    int k0 = int(floor(t0 / 60.0));
+    int k1 = int(floor(tt / 60.0));
+    for (int j = 0; j < 3; j++) {
+        int k = k0 + j;
+        if (k > k1) break;
+        uint ek = uint(k + 6000) % 60u;
+        uint hg = hash2(ek, 7717u);
+        if (rnd(hg, 0u) < PETAL_GUST_SKIP) continue;
+        float st = 0.45 + 0.55 * rnd(hg, 1u);
+        float ks = float(k) * 60.0 + 8.0;
+        float u = saturate((tt - ks) / 22.0);
+        float u0 = saturate((t0 - ks) / 22.0);
+        r.x += st * (u * u * (3.0 - 2.0 * u) - u0 * u0 * (3.0 - 2.0 * u0));
+        r.y += st * 6.0 * u * (1.0 - u) / 22.0;
+    }
+    return r;
+}
+
+// Where a petal is (xy, in cells) and how fast the wind is carrying it (zw, cells per second).
+float4
+petal_state(uint h, float tt, float ph, float life, float Wc, float Hc, float wind) {
+    float2 gu = petal_gust(tt, tt - ph * life);
+    float w = (0.35 + 0.65 * rnd(h, 8u)) * wind * 0.55 * Wc;
+    float dx = gu.x * w;
+    float kk = 6.2831853 / (0.6 * Wc);
+    float amp = 0.05 * Hc;
+    float dy = 0.45 * dx + amp * sin(kk * dx);          // the wavy ribbon
+    float vx = gu.y * w;
+    float vy = vx * (0.45 + amp * kk * cos(kk * dx));
+    float swf = 3.0 + floor(3.0 * rnd(h, 5u));
+    float sway = 2.5 * sin(ph * 6.2831853 * swf + rnd(h, 4u) * 6.2831853);
+    float x0 = Wc * (-0.15 + 1.2 * rnd(h, 2u));
+    float y0 = Hc * (1.08 - 1.16 * ph);
+    return float4(x0 + sway + dx, y0 + dy, vx, vy);
+}
+
 float3
-petals(float2 p, float U, float H, uint ts, float fr, float vis) {
-    float gx = floor(p.x / U);
-    float gy = floor(p.y / U);
-    float col = floor(gx / 8.0);
+petals(float2 p, float U, float W, float H, uint ts, float fr, float vis) {
+    float2 g = floor(p / U);
+    float Wc = floor(W / U);
+    float Hc = floor(H / U);
     float tt = float(ts % 3600u) + fr;
-    float cyc = H / U + 8.0;
+    bool hw = g_scene == 4;                               // the highway: keep it calm
+    float wind = PETAL_WIND * (hw ? 0.35 : 1.0);
+    float dens = PETAL_DENSITY * (hw ? 0.6 : 1.0);
     float3 acc = float3(0.0);
-    for (uint layer = 0u; layer < 3u; layer++) {
-        uint hc = hash3(uint(int(col)), layer, 8808u);
-        if (rnd(hc, 0u) > PETAL_DENSITY) continue;
-        // The fall takes a whole number of seconds that divides an hour, so the
-        // petals never jump when the clock wraps.
-        float T = 40.0 + 10.0 * floor(rnd(hc, 1u) * 5.0);   // 40, 50, 60, 70 or 80
-        T = (T == 70.0) ? 72.0 : ((T == 80.0) ? 75.0 : T);   // 72 and 75 divide 3600, 70 and 80 do not
-        float phase = frac(tt / T + rnd(hc, 3u));
-        float head = cyc * (1.0 - phase);
-        float sway = sin(phase * 6.2832 * (3.0 + floor(3.0 * rnd(hc, 5u))) + rnd(hc, 4u) * 6.2832);
-        float px = floor(col * 8.0 + 4.0 + 2.5 * sway);
-        float py = floor(head);
-        float2 o = float2(gx - px, gy - py);
+
+    // Middle: the five-pixel flowers.
+    for (uint i = 0u; i < 96u; i++) {
+        uint h = hash3(i, 1u, 8808u);
+        if (rnd(h, 0u) > dens * 1.5) continue;
+        float life = 45.0 + 15.0 * floor(3.0 * rnd(h, 6u));          // 45, 60 or 75
+        float ph = frac(tt / life + rnd(h, 3u));
+        float4 st = petal_state(h, tt, ph, life, Wc, Hc, wind);
+        float2 o = g - floor(st.xy);
+        float2 v = st.zw;
+        float sp = length(v);
+        float tl = hw ? 0.0 : min(sp * 0.35, 12.0);           // the streak a fast petal leaves
+        if (abs(o.x) > 2.0 + tl || abs(o.y) > 2.0 + tl) continue;
+        float fe = smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.94, 1.0, ph));
+        float tone = rnd(h, 9u);
+        bool dark = tone < 0.30;
+        bool shine = tone > 0.85;
+        float3 cArm = dark ? float3(0.60, 0.32, 0.78) * 0.55 : (shine ? float3(1.0, 0.72, 0.84) : float3(1.0, 0.42, 0.62) * 0.85);
+        float3 cHeart = dark ? float3(0.75, 0.55, 0.85) * 0.6 : float3(1.0, 0.80, 0.88) * 0.95;
+        bool turn = ((int(tt * 1.5 + rnd(h, 7u) * 8.0)) & 1) == 0;
         float2 a = abs(o);
-        bool turn = ((int(tt * 1.5 + rnd(hc, 6u) * 8.0)) & 1) == 0;
         if (a.x == 0.0 && a.y == 0.0) {
-            acc = float3(1.0, 0.80, 0.88) * 0.95;                           // the heart of the flower
+            acc = max(acc, cHeart * fe);
         } else if (turn ? (a.x + a.y == 1.0) : (a.x == 1.0 && a.y == 1.0)) {
-            acc = max(acc, float3(1.0, 0.42, 0.62) * 0.85);                 // the five petals
+            acc = max(acc, cArm * fe);
+        }
+        if (tl > 1.5) {
+            float2 sg = -v * 0.35;
+            float hh = saturate(dot(o, sg) / max(dot(sg, sg), 0.001));
+            if (length(o - sg * hh) < 0.7) acc = max(acc, cArm * (fe * 0.55 * (1.0 - hh)));
+        }
+    }
+
+    // Far: single dots that sink slowly and drift a little.
+    for (uint i = 0u; i < 64u; i++) {
+        uint h = hash3(i, 2u, 8808u);
+        if (rnd(h, 0u) > dens * 1.8) continue;
+        float life = (rnd(h, 6u) < 0.5) ? 90.0 : 120.0;
+        float ph = frac(tt / life + rnd(h, 3u));
+        float x = Wc * (-0.05 + 1.1 * rnd(h, 2u)) + 0.22 * Wc * ph + 3.0 * sin(ph * 31.0 + rnd(h, 4u) * 6.2832);
+        float y = Hc * (1.04 - 1.08 * ph);
+        if (g.x != floor(x) || g.y != floor(y)) continue;
+        float fe = smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.94, 1.0, ph));
+        acc = max(acc, float3(1.0, 0.55, 0.75) * ((0.30 + 0.12 * sin(tt * 1.7 + rnd(h, 5u) * 6.2832)) * fe));
+    }
+
+    // Near: a few big, soft, dim flowers close to the edges of the window, out of the way of the text.
+    if (!hw) {
+        float edge = min(p.x / W, 1.0 - p.x / W);
+        float em = 1.0 - smoothstep(0.17, 0.33, edge);
+        if (em > 0.0) {
+            for (uint i = 0u; i < 10u; i++) {
+                uint h = hash3(i, 3u, 8808u);
+                if (rnd(h, 0u) > 0.7 * (g_scene == 0 ? 0.5 : 1.0)) continue;
+                float life = (rnd(h, 6u) < 0.5) ? 40.0 : 50.0;
+                float ph = frac(tt / life + rnd(h, 3u));
+                float4 st = petal_state(h, tt, ph, life, Wc, Hc, wind * 1.3);
+                float2 o = g - st.xy;
+                float rr = length(o);
+                if (rr > 9.0) continue;
+                float ang = atan2(o.y, o.x) - rnd(h, 7u) * 6.2832 - tt * 0.4 * (rnd(h, 5u) < 0.5 ? 1.0 : -1.0);
+                float R = 5.5 * (0.70 + 0.30 * cos(5.0 * ang));
+                float cov = 1.0 - smoothstep(0.45, 1.0, rr / R);
+                float fe = smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.92, 1.0, ph));
+                acc = max(acc, float3(1.0, 0.50, 0.68) * (0.30 * cov * fe * em));
+            }
         }
     }
     return acc * vis;
@@ -2158,8 +2345,8 @@ halloween(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c,
 // Summer
 // ---------------------------------------------------------------------------
 
-// A fireworks festival: a burst every 1.6 s for a couple of minutes, then a
-// finale of bursts one after another, with many big shells.
+// A fireworks festival: a big shell every 1.1 s for a couple of minutes, then a
+// finale of shells one after another.
 float3
 fireworks_festival(float2 p, float U, float W, float H, uint ts, float fr) {
     Event e = make_event(ts, fr, FESTIVAL_SLOT, FESTIVAL_CHANCE, 150.0, 60.0, 8181u);
@@ -2167,19 +2354,20 @@ fireworks_festival(float2 p, float U, float W, float H, uint ts, float fr) {
     float finale_at = e.dur - FINALE_SECONDS;
     float3 acc = float3(0.0);
 
-    float k0 = floor(e.lt / 1.6);
-    for (int j = 0; j < 3; j++) {
+    float k0 = floor(e.lt / GRAND_INTERVAL);
+    for (int j = 0; j < 5; j++) {
         float k = k0 - float(j);
-        if (k < 0.0 || k * 1.6 >= finale_at) continue;
-        acc += burst(p, U, W, H, e.lt - k * 1.6, hash2(e.h, uint(k) + 300u), BIG_FIREWORK_CHANCE);
+        if (k < 0.0 || k * GRAND_INTERVAL >= finale_at) continue;
+        acc += burst_grand(p, U, W, H, e.lt - k * GRAND_INTERVAL, hash2(e.h, uint(k) + 300u), 1.0);
     }
     if (e.lt >= finale_at) {
+        // The finale: smaller shells, one after another, so the sky is full.
         float tf = e.lt - finale_at;
-        float f0 = floor(tf / 0.45);
-        for (int j = 0; j < 7; j++) {
+        float f0 = floor(tf / 0.4);
+        for (int j = 0; j < 11; j++) {
             float k = f0 - float(j);
             if (k < 0.0) continue;
-            acc += burst(p, U, W, H, tf - k * 0.45, hash2(e.h, uint(k) + 9000u), 0.30);
+            acc += burst_grand(p, U, W, H, tf - k * 0.4, hash2(e.h, uint(k) + 9000u), 0.75);
         }
     }
     return acc;
@@ -3497,7 +3685,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
         ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis, moon_ph) : 1.0;
     star_dim *= (1.0 - STAR_RAIN_DIM * saturate(rain_env)) * (1.0 - 0.45 * glow);
     if (g_scene == 4) star_dim *= HW_STAR_DIM;
-    float sky_clear = (1.0 - saturate(rain_env)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
+    float sky_clear = (1.0 - saturate(rain_env * 4.0)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
 
     bool covered = false;
     if (g_scene == 2) {
@@ -3607,7 +3795,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
     if (SEASON == 8 && FIREFLIES_IN_CITY && g_scene == 0) fx += fireflies(p, U, vp.y, ts, fr, min(sgrowth, 1.0));
     if (SEASON == 8 && (g_scene == 1 || g_scene == 3)) fx += fireflies_glow(p, U, vp.y, ts, fr, min(sgrowth, 1.0) * act_gate * (1.0 - saturate(rain_env * 4.0)));
     if (SEASON == 5) fx += susuki(p, U, vp.x, ts, fr, min(sgrowth, 1.0));
-    if (SEASON == 6) fx += petals(p, U, vp.y, ts, fr, min(sgrowth, 1.0)) + sakura_branches(p, U, vp.x, vp.y, ts, fr, min(sgrowth, 1.0));
+    if (SEASON == 6) fx += petals(p, U, vp.x, vp.y, ts, fr, min(sgrowth, 1.0)) + sakura_branches(p, U, vp.x, vp.y, ts, fr, min(sgrowth, 1.0));
 
     // The click star can sit anywhere, over the skyline too.
     if (CLICK_STAR) fx += click_star(p, U, vp, mouse_pos, mouse_held, t10) * click_vis;
