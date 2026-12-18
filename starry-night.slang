@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-18 f   (Sakura: big petals shaped like real petals, gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
+// Revision: 2026-12-18 g   (Sakura: big petals shaped like real petals, gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1980,7 +1980,7 @@ petals(float2 p, float U, float W, float H, uint ts, float fr, float vis) {
         float2 o = g - floor(st.xy);
         float2 v = st.zw;
         float sp = length(v);
-        float tl = hw ? 0.0 : min(sp * 0.35, 12.0);           // the streak a fast petal leaves
+        float tl = hw ? 0.0 : min(sp * 0.5, 14.0);           // the streak a fast petal leaves
         if (abs(o.x) > 2.0 + tl || abs(o.y) > 2.0 + tl) continue;
         float fe = smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.94, 1.0, ph));
         float tone = rnd(h, 9u);
@@ -1995,8 +1995,8 @@ petals(float2 p, float U, float W, float H, uint ts, float fr, float vis) {
         } else if (turn ? (a.x + a.y == 1.0) : (a.x == 1.0 && a.y == 1.0)) {
             acc = max(acc, cArm * fe);
         }
-        if (tl > 1.5) {
-            float2 sg = -v * 0.35;
+        if (tl > 1.0) {
+            float2 sg = -v * 0.5;
             float hh = saturate(dot(o, sg) / max(dot(sg, sg), 0.001));
             if (length(o - sg * hh) < 0.7) acc = max(acc, cArm * (fe * 0.55 * (1.0 - hh)));
         }
