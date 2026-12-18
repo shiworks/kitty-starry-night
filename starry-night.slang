@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-18 g   (Sakura: big petals shaped like real petals, gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
+// Revision: 2026-12-18 h   (Sakura: big petals shaped like real petals, gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -294,6 +294,7 @@ static const float HEART_SCALE = 2.6;       // size of the heart
 
 // Seasonal layers: how often they come, and a few sizes.
 static const float PETAL_DENSITY = 0.35;     // Sakura: how many petals there are (0 to 1)
+static const float PETAL_BIG = 1.0;          // Sakura: how many big soft petals near the edges (1 = default, 0 = none)
 static const float PETAL_WIND = 1.0;         // Sakura: how hard the gusts blow (0 = no wind)
 
 static const float3 AURORA_LOW = float3(0.20, 1.00, 0.50);
@@ -1980,7 +1981,7 @@ petals(float2 p, float U, float W, float H, uint ts, float fr, float vis) {
         float2 o = g - floor(st.xy);
         float2 v = st.zw;
         float sp = length(v);
-        float tl = hw ? 0.0 : min(sp * 0.5, 14.0);           // the streak a fast petal leaves
+        float tl = hw ? 0.0 : min(sp * 0.33, 9.0);           // the streak a fast petal leaves
         if (abs(o.x) > 2.0 + tl || abs(o.y) > 2.0 + tl) continue;
         float fe = smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.94, 1.0, ph));
         float tone = rnd(h, 9u);
@@ -1995,10 +1996,10 @@ petals(float2 p, float U, float W, float H, uint ts, float fr, float vis) {
         } else if (turn ? (a.x + a.y == 1.0) : (a.x == 1.0 && a.y == 1.0)) {
             acc = max(acc, cArm * fe);
         }
-        if (tl > 1.0) {
-            float2 sg = -v * 0.5;
+        if (tl > 0.8) {
+            float2 sg = -v * 0.33;
             float hh = saturate(dot(o, sg) / max(dot(sg, sg), 0.001));
-            if (length(o - sg * hh) < 0.7) acc = max(acc, cArm * (fe * 0.55 * (1.0 - hh)));
+            if (length(o - sg * hh) < 1.05) acc = max(acc, cArm * (fe * 0.55 * (1.0 - hh)));
         }
     }
 
@@ -2022,10 +2023,10 @@ petals(float2 p, float U, float W, float H, uint ts, float fr, float vis) {
         float edge = min(p.x / W, 1.0 - p.x / W);
         float em = 1.0 - smoothstep(0.17, 0.33, edge);
         if (em > 0.0) {
-            for (uint i = 0u; i < 10u; i++) {
+            for (uint i = 0u; i < 16u; i++) {
                 uint h = hash3(i, 3u, 8808u);
                 bool flower = i < 2u;
-                if (rnd(h, 0u) > (flower ? 0.5 : 0.7) * (g_scene == 0 ? 0.5 : 1.0)) continue;
+                if (rnd(h, 0u) > (flower ? 0.5 : 0.40) * PETAL_BIG * (g_scene == 0 ? 0.5 : 1.0)) continue;
                 float life = (rnd(h, 6u) < 0.5) ? 40.0 : 50.0;
                 float ph = frac(tt / life + rnd(h, 3u));
                 float4 st = petal_state(h, tt, ph, life, Wc, Hc, wind * 1.3);
