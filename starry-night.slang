@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-18 d   (Sakura: gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things go as soon as rain starts)
+// Revision: 2026-12-18 e   (Sakura: gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1063,6 +1063,7 @@ float3
 fireworks(float2 p, float U, float W, float H, float lt, uint h) {
     float interval = 3.0;
     float k = floor(lt / interval);
+    if (k > 11.0) return float3(0.0);   // the last shell must finish before the show ends at 40 s
     float age = lt - k * interval;
     return burst(p, U, W, H, age, hash2(h, uint(k) + 100u), BIG_FIREWORK_CHANCE);
 }
@@ -2351,7 +2352,9 @@ float3
 fireworks_festival(float2 p, float U, float W, float H, uint ts, float fr) {
     Event e = make_event(ts, fr, FESTIVAL_SLOT, FESTIVAL_CHANCE, 150.0, 60.0, 8181u);
     if (!e.active) return float3(0.0);
-    float finale_at = e.dur - FINALE_SECONDS;
+    // No shell is launched in the last seconds, so the last ones have time to open and die
+    // before the event ends (otherwise they would vanish all at once).
+    float finale_at = e.dur - (GRAND_RISE + GRAND_LIFE) - FINALE_SECONDS;
     float3 acc = float3(0.0);
 
     float k0 = floor(e.lt / GRAND_INTERVAL);
@@ -2366,7 +2369,7 @@ fireworks_festival(float2 p, float U, float W, float H, uint ts, float fr) {
         float f0 = floor(tf / 0.4);
         for (int j = 0; j < 11; j++) {
             float k = f0 - float(j);
-            if (k < 0.0) continue;
+            if (k < 0.0 || k * 0.4 >= FINALE_SECONDS) continue;
             acc += burst_grand(p, U, W, H, tf - k * 0.4, hash2(e.h, uint(k) + 9000u), 0.75);
         }
     }
@@ -3685,7 +3688,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
         ? 1.0 - moon_wash(p, U, moon_c, moon_R, MOON_WASH * moon_ph * moon_vis, moon_ph) : 1.0;
     star_dim *= (1.0 - STAR_RAIN_DIM * saturate(rain_env)) * (1.0 - 0.45 * glow);
     if (g_scene == 4) star_dim *= HW_STAR_DIM;
-    float sky_clear = (1.0 - saturate(rain_env * 4.0)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
+    float sky_clear = (1.0 - saturate(rain_env * 2.0)) * act_gate;   // 0 under rain clouds, and when the round is opening or ending
 
     bool covered = false;
     if (g_scene == 2) {
