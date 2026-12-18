@@ -23,11 +23,17 @@ Your text is never touched: the shader only draws on pixels that still show the 
 | | |
 |---|---|
 | ![Mountains](assets/mountain-campfire.png) | ![Countryside](assets/countryside-fireflies.png) |
-| Mountains: a camp by the fire, the moon on the ridge | Countryside: fireflies, big stars, the moon on the water |
+| Mountains: a camp by the fire, the moon on the ridge | Countryside in summer: a fireworks festival, fireflies |
 | ![Highway in the rain](assets/highway-rain.png) | ![City, Tanabata](assets/city-tanabata.png) |
 | Highway in the rain: the lights blur | City at Tanabata: the Milky Way, Orihime and Hikoboshi |
+| ![Christmas](assets/christmas-sleigh.png) | ![A moonless night](assets/moonless-stars.png) |
+| Christmas: a sleigh with four reindeer crosses the full moon | A moonless night: the stars get restless |
 
-The picture at the top is the sea under the harvest moon, with the rabbit leaping across it.
+The same scenes can take another colour world. Here is the highway at Christmas in the Cyber palette:
+
+![Highway, Christmas, Cyber palette](assets/Cyber_Highway-christmas.png)
+
+The picture at the top is the sea under the harvest moon, with a whale leaping in front of the rabbit.
 All of these are screenshots of kitty with a translucent window over a plain dark-blue wallpaper.
 
 ## Requirements
@@ -128,7 +134,7 @@ at the top of `gen-season.py`.
 | 2 | New Year | Big shells climb with a glowing trail and open into streaked balls, several at once |
 | 4 | Tanabata | The Milky Way, shimmering and twinkling. Orihime (pink) and Hikoboshi (cyan) drift toward each other over a round, a bridge of light is laid between them, and just before the round ends they meet |
 | 5 | Tsukimi | A huge harvest moon with the rabbit leaping across it, and swaying pampas grass at the edges |
-| 6 | Sakura | Tiny pink flowers drift down, and blossoming branches reach into the top corners |
+| 6 | Sakura | Pink flowers drift down at three depths (a few big soft ones near the window edges, dots far away), now and then a gust sweeps them up along a wavy ribbon, and blossoming branches reach into the top corners. The highway stays calm |
 | 7 | Halloween | A big orange full moon, bats, a witch on her broom, and a vampire. While they are about, a violet and green mist drifts low in the sky, the moon carves itself a laughing jack-o'-lantern face, and bats circle round it |
 | 8 | Summer | A fireworks festival: shells whistle up from behind the skyline and open into big streaked balls (some with two colours, some golden willows), ending in a crowded finale; a meteor shower whose meteors are marked with small plus signs and crosses, and slowly blinking fireflies in the countryside and the mountains |
 
