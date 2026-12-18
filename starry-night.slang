@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-17 h   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
+// Revision: 2026-12-18 a   (Christmas: a big full moon, a sleigh with four reindeer, snow crystals; marks on the moon)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1754,12 +1754,13 @@ static const uint RABBIT_B[13] = {
 // twice as large as it is stored, so each of its pixels is 2x2 scene pixels.
 // Every half minute it gathers itself for a moment, then stretches out again.
 float3
-harvest_moon(float2 p, float U, float2 cpx, float vis, uint ts, float fr) {
+harvest_moon(float2 p, float U, float2 cpx, float vis, uint ts, float fr, float rain) {
     float R = HARVEST_MOON_RADIUS;
     float2 g = floor(p / U) + 0.5 - cpx / U;   // to a fraction of a pixel, so the moon glides
     float dist = length(g);
     if (dist > R * 2.2) return float3(0.0);
-    float cov = saturate(R - dist + 0.5);
+    // In rain the edge goes soft and the rabbit is hidden, as the moon is only a glow in the clouds.
+    float cov = saturate((R - dist) / (1.0 + 8.0 * rain) + 0.5);
     float lit = 0.14 * (1.0 - smoothstep(R, R * 2.2, dist));
     if (cov > 0.0) {
         float tt = float(ts % 30u) + fr;
@@ -1784,6 +1785,7 @@ harvest_moon(float2 p, float U, float2 cpx, float vis, uint ts, float fr) {
         }
         // A little mottling, like the dark seas of the real moon.
         float mottle = 0.93 + 0.07 * vnoise(g.x / 9.0 + g.y * 0.37, 5555u);
+        rabbit *= 1.0 - saturate(rain * 2.5);
         lit = lerp(lit, lerp(1.0, 0.58, rabbit) * mottle, cov);
     }
     return float3(1.0, 0.90, 0.62) * (lit * vis);
@@ -3578,7 +3580,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
         if (SEASON == 2) fx += new_year_fireworks(p, U, vp.x, vp.y, ts, fr) * sky_clear;
         if (SEASON == 3) fx += (valentine(p, U, vp.x, vp.y, ts, fr) + heart_stars(p, U, vp.x, vp.y, ts, fr) + heart_meteors(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
         if (SEASON == 4) fx += tanabata(p, U, vp.x, vp.y, ts, fr, cyc_ph, min(sgrowth, 1.0)) * star_dim;
-        if (SEASON == 5) g_moon_fx += harvest_moon(p, U, moon_c, moon_vis, ts, fr);
+        if (SEASON == 5) g_moon_fx += harvest_moon(p, U, moon_c, moon_vis, ts, fr, saturate(rain_env));
         if (SEASON == 7) {
             float3 hw = halloween(p, U, vp.x, vp.y, ts, fr, moon_c, moon_R, spook.x * (1.0 - saturate(rain_env * 3.0)), spook.y * smoothstep(0.3, 0.8, moon_vis)) * act_gate;
             // Where the witch or the vampire passes, they hide what is behind them, the moon included.
