@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-18 e   (Sakura: gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
+// Revision: 2026-12-18 f   (Sakura: big petals shaped like real petals, gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -2015,25 +2015,45 @@ petals(float2 p, float U, float W, float H, uint ts, float fr, float vis) {
         acc = max(acc, float3(1.0, 0.55, 0.75) * ((0.30 + 0.12 * sin(tt * 1.7 + rnd(h, 5u) * 6.2832)) * fe));
     }
 
-    // Near: a few big, soft, dim flowers close to the edges of the window, out of the way of the text.
+    // Near: a few big, soft petals (and now and then a whole flower) close to the edges of the
+    // window, out of the way of the text. A petal is a teardrop with a small notch at its tip,
+    // deep pink at the base and pale at the tip, turning over as it falls.
     if (!hw) {
         float edge = min(p.x / W, 1.0 - p.x / W);
         float em = 1.0 - smoothstep(0.17, 0.33, edge);
         if (em > 0.0) {
             for (uint i = 0u; i < 10u; i++) {
                 uint h = hash3(i, 3u, 8808u);
-                if (rnd(h, 0u) > 0.7 * (g_scene == 0 ? 0.5 : 1.0)) continue;
+                bool flower = i < 2u;
+                if (rnd(h, 0u) > (flower ? 0.5 : 0.7) * (g_scene == 0 ? 0.5 : 1.0)) continue;
                 float life = (rnd(h, 6u) < 0.5) ? 40.0 : 50.0;
                 float ph = frac(tt / life + rnd(h, 3u));
                 float4 st = petal_state(h, tt, ph, life, Wc, Hc, wind * 1.3);
-                float2 o = g - st.xy;
-                float rr = length(o);
-                if (rr > 9.0) continue;
-                float ang = atan2(o.y, o.x) - rnd(h, 7u) * 6.2832 - tt * 0.4 * (rnd(h, 5u) < 0.5 ? 1.0 : -1.0);
-                float R = 5.5 * (0.70 + 0.30 * cos(5.0 * ang));
-                float cov = 1.0 - smoothstep(0.45, 1.0, rr / R);
+                float2 o = g + 0.5 - (floor(st.xy) + 0.5);
+                if (length(o) > 11.0) continue;
                 float fe = smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.92, 1.0, ph));
-                acc = max(acc, float3(1.0, 0.50, 0.68) * (0.30 * cov * fe * em));
+                float rot = rnd(h, 7u) * 6.2832 + tt * 0.5 * (rnd(h, 5u) < 0.5 ? 1.0 : -1.0);
+                float cr = cos(rot);
+                float sr = sin(rot);
+                float2 q = float2(cr * o.x + sr * o.y, -sr * o.x + cr * o.y);
+                if (flower) {
+                    float rr = length(o);
+                    float R = 6.5 * (0.62 + 0.38 * abs(cos(2.5 * atan2(q.y, q.x))));
+                    float cov = 1.0 - smoothstep(0.65, 1.0, rr / R);
+                    float3 c = lerp(float3(1.0, 0.45, 0.62), float3(1.0, 0.88, 0.93), smoothstep(0.2, 0.9, rr / R));
+                    acc = max(acc, c * (0.55 * cov * fe * em));
+                } else {
+                    // the petal turns over: seen from the side it gets thin
+                    float tilt = 0.40 + 0.60 * abs(cos(tt * 0.7 + rnd(h, 8u) * 6.2832));
+                    float L = 7.0;
+                    float t = saturate((q.x / L + 1.0) * 0.5);
+                    float hwid = 4.6 * tilt * sin(3.14159 * pow(t, 0.7));
+                    float d = hwid - abs(q.y);
+                    if (t > 0.85) d = min(d, abs(q.y) - (t - 0.85) * L * 0.9 * tilt);   // the notch
+                    float cov = saturate(d / 1.6) * step(0.0, q.x + L) * step(q.x, L);
+                    float3 c = lerp(float3(1.0, 0.40, 0.60), float3(1.0, 0.84, 0.91), smoothstep(0.1, 0.9, t));
+                    acc = max(acc, c * (0.55 * cov * fe * em));
+                }
             }
         }
     }
