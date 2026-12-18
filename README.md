@@ -20,7 +20,7 @@ Your text is never touched: the shader only draws on pixels that still show the 
 
 ## Gallery
 
-| | |
+| Scenes | Seasons and weather |
 |---|---|
 | ![Mountains](assets/mountain-campfire.png) | ![Countryside](assets/countryside-fireflies.png) |
 | Mountains: a camp by the fire, the moon on the ridge | Countryside in summer: a fireworks festival, fireflies |

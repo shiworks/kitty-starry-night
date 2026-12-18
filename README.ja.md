@@ -17,7 +17,7 @@ kitty のカスタムシェーダー（Slang）で動きます。日付から季
 
 ## ギャラリー
 
-| | |
+| 景色 | 季節と天気 |
 |---|---|
 | ![山](assets/mountain-campfire.png) | ![田舎](assets/countryside-fireflies.png) |
 | 山：焚き火を囲むキャンプと、稜線の月 | 夏の田舎：花火大会と、蛍 |
