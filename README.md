@@ -180,7 +180,7 @@ under the same license.
 
 ## See also
 
-Other takes on the same screensaver, all independent of this one:
+Others have built the same screensaver in their own ways, all independent of this one. Seeing their work helped me remember the night sky I once knew.
 [evangreen/starryn](https://github.com/evangreen/starryn) (Windows),
 [lropero/starry-night](https://github.com/lropero/starry-night) (browser),
 [rusq/ncscr](https://github.com/rusq/ncscr) (terminal, Go).

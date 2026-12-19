@@ -10,7 +10,7 @@ kittyターミナルの、文字の*後ろ*で動く夜空のスクリーンセ�
 Slangで書かれており、kittyのカスタムシェーダー機能で動きます。日付から季節を選ぶ小さなPythonスクリプトを、`kitty.conf`の[`geninclude`](https://sw.kovidgoyal.net/kitty/conf/#kitty-conf)から呼び出します。ブラウザも、常駐するプログラムも要りません。
 文字はそのまま読めます。描くのは、背景がそのまま見えているピクセルだけです。
 
-> After Darkの「Starry Night」モジュールに着想を得て、一から書いたものです。オリジナルや他の実装のコードやアートは一切使っていません。After Darkの作者とは関係がなく、公認を受けたものでもありません。
+> After Darkの「Starry Night」モジュールに着想を得て、一から書いたものです。オリジナルやほかの実装のコードやアートは一切使っていません。After Darkの作者とは関係がなく、公認を受けたものでもありません。
 
 ## ギャラリー
 
@@ -144,7 +144,7 @@ kittyの作者である **Kovid Goyal** さんに、心から感謝します。�
 
 ## 関連リンク
 
-同じスクリーンセーバーの、ほかの人の実装です。どれもこのプロジェクトとは独立したものです。
+同じスクリーンセーバーを、ほかの方もそれぞれの形で作られています。昔見たあの夜空を思い出すことができたのも、こうした作品があったからです。
 [evangreen/starryn](https://github.com/evangreen/starryn) (Windows)、
 [lropero/starry-night](https://github.com/lropero/starry-night) (ブラウザ)、
 [rusq/ncscr](https://github.com/rusq/ncscr) (ターミナル、Go)。
