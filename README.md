@@ -8,6 +8,7 @@ A night-sky screensaver that lives *behind* your text in the [kitty](https://sw.
 Stars twinkle on, a skyline grows window by window, a shooting star crosses the sky, and after a while
 everything fades out and starts over, somewhere else: a city, a country village, the sea, the mountains,
 a highway. An ambient night sky to leave running behind your work.
+Look up from your work, and somewhere out the window it is night.
 
 It is written in Slang and runs on kitty's custom shader feature. A small Python script, called from `kitty.conf`
 through [`geninclude`](https://sw.kovidgoyal.net/kitty/conf/#kitty-conf), picks the season from the date.
