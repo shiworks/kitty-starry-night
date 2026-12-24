@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-18 h   (Sakura: big petals shaped like real petals, gusts of wind, three depths of petals; fireworks: shells climb with a trail; high things fade out as rain starts; fireworks end without vanishing)
+// Revision: 2026-12-24 a   (the lights of the buildings are almost switched off right around text, so that letters over the skyline stay readable)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -75,6 +75,8 @@ static float g_round_ph = 0.35;   // how far the round has got (0..1), for thing
 // The light of the moon and the dawn, kept apart so that it can be
 // shaded near text; see the end of fragment_main.
 static float3 g_moon_fx = float3(0.0);
+// The lights of the buildings (windows and rooftop flashers), kept apart for the same reason.
+static float3 g_bld_fx = float3(0.0);
 
 // Things in the sky, true = show, false = hide.
 static const bool SHOW_MOON = true;           // drifts across the sky, a new phase every round
@@ -315,6 +317,13 @@ static const float ALT_SCREEN_DIM = 0.35;
 static const float TEXT_SHADE_STRENGTH = 0.92;
 static const float TEXT_SHADE_GAIN = 3.0;
 static const float TEXT_SHADE_RADIUS = 1.0;   // 1 = rings of 2, 4 and 6 pixels; raise it on high-dpi screens
+// The lights of the buildings (the windows and the rooftop flashers of the city and of the
+// skyline behind the highway) are held back around text in the same way, but much harder, so
+// that they never sit on top of letters: right next to text they are cut by up to
+// BUILDING_SHADE_STRENGTH (0.9 = almost gone, 1 = gone). BUILDING_SHADE_GAIN is how quickly
+// they get there. Set the strength to 0 to turn it off. They come back as soon as the text goes.
+static const float BUILDING_SHADE_STRENGTH = 0.9;
+static const float BUILDING_SHADE_GAIN = 6.0;
 
 static const float3 STAR_PALETTE[5] = {
     float3(0.85, 0.90, 1.00), float3(0.55, 0.65, 1.00), float3(1.00, 0.90, 0.70),
@@ -3682,6 +3691,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
 
     float3 fx = float3(0.0);
     g_moon_fx = float3(0.0);
+    g_bld_fx = float3(0.0);
     g_sil = 0.0;
 
     // Rain falls in front of everything, the skyline included.
@@ -3748,9 +3758,9 @@ scene(float2 p, float2 vp, uint ts, float fr,
         } else {
             for (int layer = LAYERS - 1; layer >= 0; layer--) {
                 LayerResult r = eval_layer(layer, float2(p.x, p.y - by), U, vp.y * HW_SKY_SCALE, ts, fr, tsec, bgrowth, beacon_on, low_first);
-                fx += r.flash;
+                g_bld_fx += r.flash;
                 if (r.inside) {
-                    fx += r.light;
+                    g_bld_fx += r.light;
                     covered = true;
                     break;
                 }
@@ -3759,9 +3769,9 @@ scene(float2 p, float2 vp, uint ts, float fr,
     } else {
         for (int layer = LAYERS - 1; layer >= 0; layer--) {
             LayerResult r = eval_layer(layer, p, U, vp.y, ts, fr, tsec, bgrowth, beacon_on, low_first);
-            fx += r.flash;
+            g_bld_fx += r.flash;
             if (r.inside) {
-                fx += r.light;
+                g_bld_fx += r.light;
                 covered = true;
                 break;
             }
@@ -3798,6 +3808,7 @@ scene(float2 p, float2 vp, uint ts, float fr,
             // Where the witch or the vampire passes, they hide what is behind them, the moon included.
             float hide = g_sil * act_gate;
             fx = fx * (1.0 - hide) + hw;
+            g_bld_fx *= 1.0 - hide;
             g_moon_fx *= 1.0 - hide;
         }
         if (SEASON == 8) fx += (fireworks_festival(p, U, vp.x, vp.y, ts, fr) + meteor_shower(p, U, vp.x, vp.y, ts, fr)) * sky_clear;
@@ -3861,8 +3872,12 @@ fragment_main(
     float dim = lerp(1.0, ALT_SCREEN_DIM, d.active_window_alternate_screen);
     // The moon's light, held back around text: look at a few rings of pixels around this
     // one and see how many of them are not plain background.
+    // The lights of the buildings are held back around text in the same way, much harder.
     float3 mfx = g_moon_fx;
-    if (TEXT_SHADE_STRENGTH > 0.0 && max(mfx.r, max(mfx.g, mfx.b)) > 0.02) {
+    float3 bfx = g_bld_fx;
+    bool shade_moon = TEXT_SHADE_STRENGTH > 0.0 && max(mfx.r, max(mfx.g, mfx.b)) > 0.02;
+    bool shade_bld = BUILDING_SHADE_STRENGTH > 0.0 && max(bfx.r, max(bfx.g, bfx.b)) > 0.02;
+    if (shade_moon || shade_bld) {
         float2 px = 1.0 / vp;
         float text = 0.0;
         float n = 0.0;
@@ -3879,8 +3894,13 @@ fragment_main(
                 n += 1.0;
             }
         }
-        mfx *= 1.0 - TEXT_SHADE_STRENGTH * saturate(text / n * TEXT_SHADE_GAIN);
+        float share = text / n;
+        if (shade_moon) mfx *= 1.0 - TEXT_SHADE_STRENGTH * saturate(share * TEXT_SHADE_GAIN);
+        if (shade_bld) bfx *= 1.0 - BUILDING_SHADE_STRENGTH * saturate(share * BUILDING_SHADE_GAIN);
     }
+    // The building lights go back with the rest of the picture, so that the palette sees them
+    // together with it and nothing changes where there is no text.
+    fx += bfx;
     float ps = PALETTE_STRENGTH[PALETTE];
     float pm = (SEASON == 3 || SEASON == 5 || SEASON == 7) ? ps * PALETTE_SEASON_MOON : ps;
     // Small patches of the picture (a window, a lamp, a few stars) each pick their own neon colour in
