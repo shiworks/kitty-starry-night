@@ -2,7 +2,7 @@
 // Starry Night for kitty.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Revision: 2026-12-24 a   (the lights of the buildings are almost switched off right around text, so that letters over the skyline stay readable)
+// Revision: 2026-12-25 a   (Christmas: Santa's sack is white instead of red; the lights of the buildings are almost switched off right around text)
 // To see which revision kitty is really using, compare this line in the repository
 // and in your kitty config directory:
 //     grep Revision starry-night.slang ~/.config/kitty/shaders/starry-night.slang
@@ -1478,7 +1478,11 @@ santa(float2 p, float U, float W, float H, uint ts, float fr, float2 moon_c, flo
             int row = 10 - gyl;
             if (row >= 0 && row < 11) {
                 if (((XM_SLEIGH[row] >> bit) & 1u) != 0u) { c = cream; solid = true; }
-                if (((XM_SACK[row] >> bit) & 1u) != 0u) { c = float3(1.0, 0.14, 0.14); solid = true; }
+                if (((XM_SACK[row] >> bit) & 1u) != 0u) {
+                    // Santa's red clothes are in the low bits; the sack behind him (bit 13 and up) is white.
+                    c = bit >= 13u ? float3(0.95, 0.95, 1.0) * 0.9 : float3(1.0, 0.14, 0.14);
+                    solid = true;
+                }
             }
         } else if (lx >= 28) {
             // Four reindeer, each running with its own beat.
